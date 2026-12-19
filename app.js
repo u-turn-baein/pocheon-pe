@@ -421,6 +421,9 @@
       if (el) el.hidden = k !== tab;
     });
 
+    var headerTeacher = $('#header-teacher-btn');
+    if (headerTeacher) headerTeacher.classList.toggle('is-active', tab === 'teacher');
+
     if (tab === 'teacher') renderTeacherArea();
     if (tab === 'timetable') renderStudentTimetable();
     window.scrollTo(0, 0);
@@ -1760,6 +1763,12 @@
     $$('.nav-btn').forEach(function (btn) {
       btn.addEventListener('click', function () { switchTab(btn.dataset.tab); });
     });
+
+    // 헤더 오른쪽 위 선생님 사진 배지 → 박대인 선생님 탭
+    var headerTeacherBtn = $('#header-teacher-btn');
+    if (headerTeacherBtn) {
+      headerTeacherBtn.addEventListener('click', function () { switchTab('teacher'); });
+    }
 
     // 숫자 전용 입력 (비밀번호)
     $$('input[inputmode="numeric"]').forEach(function (inp) {

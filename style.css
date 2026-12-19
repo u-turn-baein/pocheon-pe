@@ -80,21 +80,53 @@ button { cursor: pointer; }
   box-shadow: var(--shadow-sm);
 }
 
-.app-title-wrap { min-width: 0; }
+.app-title-wrap { flex: 1 1 auto; min-width: 0; }
 
 .app-title {
   margin: 0;
-  font-size: 22px;
+  font-size: clamp(18.5px, 5.8vw, 22px);
   font-weight: 900;
   letter-spacing: -0.02em;
   line-height: 1.2;
+  white-space: nowrap;
 }
 
 .app-subtitle {
   margin: 3px 0 0;
-  font-size: 13px;
+  font-size: clamp(10.5px, 3.2vw, 13px);
   font-weight: 600;
   color: var(--ink-soft);
+  line-height: 1.35;
+}
+
+/* 헤더 맨 오른쪽 위 — 박대인 선생님 원형 프로필 배지 */
+.header-teacher {
+  flex: none;
+  margin-left: auto;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 2.5px solid #fff;
+  border-radius: 50%;
+  background: #fff;
+  overflow: hidden;
+  box-shadow: 0 3px 10px rgba(22, 50, 76, 0.16), 0 0 0 1px rgba(23, 181, 127, 0.2);
+  transition: transform 0.12s, box-shadow 0.15s;
+}
+
+.header-teacher:active { transform: scale(0.94); }
+
+.header-teacher.is-active {
+  box-shadow: 0 0 0 2px var(--mint), 0 4px 12px rgba(23, 181, 127, 0.35);
+}
+
+.header-teacher-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center top;
+  border-radius: 50%;
 }
 
 .demo-banner {
@@ -109,6 +141,13 @@ button { cursor: pointer; }
   font-weight: 700;
   line-height: 1.4;
   text-align: center;
+}
+
+@media (max-width: 360px) {
+  .app-header { padding: 14px 12px 8px; }
+  .header-inner { gap: 8px; }
+  .app-logo { width: 50px; height: 50px; border-radius: 14px; }
+  .header-teacher { width: 38px; height: 38px; border-width: 2px; }
 }
 
 /* ---------- 메인 ---------- */
