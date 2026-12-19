@@ -1407,6 +1407,7 @@
     var none = document.createElement('button');
     none.type = 'button';
     none.className = 'picker-item' + (currentId === '' ? ' is-selected' : '');
+    none.setAttribute('aria-pressed', currentId === '' ? 'true' : 'false');
     none.textContent = '수업 없음';
     none.dataset.classId = '';
     none.addEventListener('click', function () { pickTtClass(''); });
@@ -1416,6 +1417,7 @@
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'picker-item' + (currentId === c.id ? ' is-selected' : '');
+      b.setAttribute('aria-pressed', currentId === c.id ? 'true' : 'false');
       b.textContent = classLabel(c);
       b.dataset.classId = c.id;
       b.addEventListener('click', function () { pickTtClass(c.id); });
@@ -1430,7 +1432,9 @@
     if (!ttPicker) return;
     ttPicker.classId = classId;
     $$('#tt-picker-list .picker-item').forEach(function (b) {
-      b.classList.toggle('is-selected', (b.dataset.classId || '') === classId);
+      var on = (b.dataset.classId || '') === classId;
+      b.classList.toggle('is-selected', on);
+      b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
   }
 
