@@ -1,6 +1,6 @@
 /* 포천초 씽씽체육 — 간단한 오프라인 캐시 (network-first) */
-const CACHE_NAME = 'pocheon-singsing-pe-v4';
-const ASSETS = ['./', './index.html', './style.css?v=4', './app.js?v=4', './manifest.json', './logo.png', './teacher.jpg?v=4'];
+const CACHE_NAME = 'pocheon-singsing-pe-v5';
+const ASSETS = ['./', './index.html', './style.css?v=5', './app.js?v=5', './manifest.json', './logo.png', './teacher.jpg?v=4'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
