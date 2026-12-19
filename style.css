@@ -464,7 +464,7 @@ main {
   font-weight: 700;
 }
 
-/* ---------- 선생님 화면 ---------- */
+/* ---------- 박대인 선생님 화면 ---------- */
 .admin-topbar {
   display: flex;
   align-items: center;
@@ -1193,7 +1193,7 @@ main {
   max-width: 720px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 4px;
 }
 
@@ -1203,13 +1203,15 @@ main {
   align-items: center;
   justify-content: center;
   gap: 2px;
+  min-width: 0;
   min-height: 58px;
   padding: 4px 2px;
   border: none;
   border-radius: 16px;
   background: transparent;
   color: var(--ink-soft);
-  font-size: 12px;
+  /* 좁은 화면(320px)에서도 '박대인 선생님'까지 네 라벨이 한 줄에 고르게 들어가도록 */
+  font-size: clamp(10.5px, 3.4vw - 0.4px, 12px);
   font-weight: 800;
   line-height: 1.25;
   letter-spacing: -0.02em;
@@ -1218,12 +1220,17 @@ main {
 
 .nav-btn:active { transform: scale(0.96); }
 .nav-icon { font-size: 21px; line-height: 1; }
-.nav-label { white-space: nowrap; }
+.nav-label { white-space: nowrap; max-width: 100%; }
 
 .nav-btn.is-active {
   background: linear-gradient(135deg, #1dc48d 0%, var(--mint-strong) 100%);
   color: #fff;
   box-shadow: 0 4px 12px rgba(14, 154, 106, 0.3);
+}
+
+@media (max-width: 360px) {
+  .bottom-nav { padding-left: 8px; padding-right: 8px; }
+  .bottom-nav-inner { gap: 2px; }
 }
 
 @media (min-width: 520px) {

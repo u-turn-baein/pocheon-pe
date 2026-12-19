@@ -346,7 +346,7 @@
     if (!classes.length) {
       var p = document.createElement('p');
       p.className = 'hint';
-      p.textContent = '등록된 반이 없어요. 선생님 화면의 ‘반 설정 관리’에서 반을 추가해 주세요.';
+      p.textContent = '등록된 반이 없어요. 박대인 선생님 화면의 ‘반 설정 관리’에서 반을 추가해 주세요.';
       container.appendChild(p);
       return;
     }
@@ -598,7 +598,7 @@
   }
 
   /* =========================================================
-     탭 3: 선생님(관리자)
+     탭 3: 박대인 선생님(관리자)
      ========================================================= */
   function renderTeacherArea() {
     $('#teacher-login-card').hidden = adminLoggedIn;
@@ -1801,7 +1801,7 @@
       setPhoto: function (v) { myEditPhoto = v; myEditPhotoChanged = true; }
     });
 
-    // 탭3 선생님
+    // 탭3 박대인 선생님
     $('#teacher-login-form').addEventListener('submit', onTeacherLogin);
     $('#teacher-logout-btn').addEventListener('click', teacherLogout);
     $$('.seg-btn').forEach(function (btn) {
