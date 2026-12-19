@@ -475,21 +475,22 @@ main {
 .seg-control {
   flex: 1;
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(3, 1fr);
   gap: 4px;
   padding: 4px;
   border-radius: 16px;
   background: #e3f2ec;
+  min-width: 0;
 }
 
 .seg-btn {
   min-height: 44px;
-  padding: 0 8px;
+  padding: 0 4px;
   border: none;
   border-radius: 12px;
   background: transparent;
   color: var(--ink-soft);
-  font-size: 14.5px;
+  font-size: 13.5px;
   font-weight: 800;
   white-space: nowrap;
 }
@@ -671,6 +672,362 @@ main {
 .empty-emoji { font-size: 40px; }
 .empty-text { margin: 8px 0 0; font-size: 14.5px; font-weight: 700; line-height: 1.5; }
 
+/* ---------- 오늘의 체육 / 시간표 ---------- */
+.today-card {
+  background: linear-gradient(135deg, #e7fbf2 0%, #e7f3ff 58%, #fff8e1 100%);
+  border: 1.5px solid #bfe8d7;
+}
+
+.today-label {
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--mint-deep);
+}
+
+.today-big {
+  margin-top: 4px;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.today-sub {
+  margin-top: 5px;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  line-height: 1.45;
+}
+
+.today-list {
+  margin-top: 9px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink-soft);
+}
+
+.today-chip {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 7px 12px;
+  border-radius: 14px;
+  background: #fff;
+  border: 1.5px solid #bfe8d7;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.today-chip-supply {
+  font-size: 12px;
+  font-weight: 800;
+  color: #8a6200;
+}
+
+.supply-box {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fffdf5;
+  border: 2px solid var(--yellow);
+  box-shadow: 0 4px 12px rgba(255, 200, 61, 0.25);
+}
+
+.supply-title {
+  font-size: 14px;
+  font-weight: 900;
+  color: #8a6200;
+}
+
+.supply-items {
+  margin-top: 7px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.supply-tag {
+  display: inline-block;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--yellow-soft);
+  border: 1px solid #ffe29a;
+  color: #745500;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.supply-empty {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.tt-scroll {
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 12px -4px 0;
+  padding: 0 4px 4px;
+}
+
+.tt-table {
+  width: 100%;
+  min-width: 290px;
+  border-collapse: separate;
+  border-spacing: 4px;
+  table-layout: fixed;
+}
+
+.tt-table th, .tt-table td {
+  padding: 0;
+  text-align: center;
+  vertical-align: middle;
+}
+
+.tt-table thead th {
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 900;
+  color: var(--ink-soft);
+}
+
+.tt-table .tt-corner, .tt-table .tt-period {
+  width: 42px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.tt-cell-btn {
+  width: 100%;
+  min-height: 46px;
+  padding: 2px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fbfefd;
+  color: #b3c4cf;
+  font-size: 12.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  transition: transform 0.08s, background 0.15s;
+}
+
+.tt-cell-btn:active { transform: scale(0.94); }
+
+.tt-cell-btn.has-class {
+  background: var(--mint-soft);
+  border-color: #8fdcc0;
+  color: var(--mint-deep);
+}
+
+.tt-cell-main { display: block; }
+
+.tt-cell-note {
+  display: block;
+  font-size: 10px;
+  line-height: 1.15;
+}
+
+.tt-period-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tt-period-actions .btn { flex: 1 1 auto; }
+
+.tt-readonly .tt-day {
+  width: 46px;
+  font-size: 14px;
+  font-weight: 900;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.tt-readonly td {
+  height: 42px;
+  border-radius: 12px;
+  border: 1.5px solid var(--line);
+  background: #f6fbf9;
+  font-size: 15px;
+}
+
+.tt-readonly td.tt-on {
+  background: linear-gradient(135deg, #2bd39b 0%, var(--mint-strong) 100%);
+  border-color: var(--mint-strong);
+  color: #fff;
+  box-shadow: 0 3px 8px rgba(14, 154, 106, 0.28);
+}
+
+.tt-readonly tr.is-today .tt-day { color: var(--mint-deep); }
+
+.today-mark {
+  display: inline-block;
+  margin-left: 2px;
+  padding: 1px 4px;
+  border-radius: 999px;
+  background: var(--yellow);
+  color: #5c4200;
+  font-size: 9.5px;
+  font-weight: 900;
+  vertical-align: middle;
+}
+
+.tt-summary {
+  list-style: none;
+  margin: 12px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tt-summary li {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.tt-summary li.tt-summary-empty {
+  background: #f6fbf9;
+  color: var(--ink-soft);
+}
+
+.picker-list {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.picker-item {
+  min-height: 48px;
+  padding: 8px 10px;
+  border: 2px solid var(--line);
+  border-radius: 14px;
+  background: #fff;
+  color: var(--ink);
+  font-size: 14.5px;
+  font-weight: 800;
+  text-align: center;
+}
+
+.supply-field { margin-top: 16px; }
+
+.supply-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.supply-quick button {
+  min-height: 42px;
+  padding: 6px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: 999px;
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.picker-item.is-selected {
+  border-color: var(--mint-strong);
+  background: var(--mint-soft);
+  color: var(--mint-deep);
+}
+
+.picker-item.is-selected::after { content: '  ✓'; }
+
+.tt-preview-btn { margin-top: 14px; }
+
+/* ---------- 저녁 8시 내일 체육 안내 ---------- */
+.evening-modal { text-align: center; }
+
+.evening-icon { font-size: 46px; line-height: 1; }
+
+.evening-kicker {
+  margin-top: 8px;
+  font-size: 12.5px;
+  font-weight: 800;
+  color: var(--mint-deep);
+}
+
+.evening-title {
+  margin: 6px 24px 0;
+  font-size: 21px;
+  font-weight: 900;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+}
+
+.evening-body {
+  margin-top: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.evening-line {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink-soft);
+  line-height: 1.5;
+  text-align: center;
+}
+
+.evening-strong {
+  font-size: 17px;
+  font-weight: 900;
+  color: var(--ink);
+}
+
+.evening-supply {
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: #fffdf5;
+  border: 2px solid var(--yellow);
+}
+
+.evening-supply .supply-title { text-align: center; }
+.evening-supply .supply-items { justify-content: center; }
+
+.evening-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: #f6fbf9;
+  border: 1.5px solid var(--line);
+}
+
+.evening-item-main { font-size: 15px; font-weight: 900; }
+
+.evening-item-sub {
+  font-size: 13px;
+  font-weight: 700;
+  color: #8a6200;
+}
+
+.evening-item-sub.is-empty { color: var(--ink-soft); font-weight: 600; }
+
+.evening-foot { text-align: center; margin-top: 12px; text-align: center; }
+
 /* 반 관리 */
 .class-manage-list {
   list-style: none;
@@ -836,8 +1193,8 @@ main {
   max-width: 720px;
   margin: 0 auto;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
 }
 
 .nav-btn {
@@ -852,9 +1209,10 @@ main {
   border-radius: 16px;
   background: transparent;
   color: var(--ink-soft);
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 800;
   line-height: 1.25;
+  letter-spacing: -0.02em;
   transition: background 0.15s, color 0.15s, transform 0.08s;
 }
 
@@ -870,7 +1228,10 @@ main {
 
 @media (min-width: 520px) {
   .student-grid { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
-  .nav-btn { flex-direction: row; gap: 8px; font-size: 14.5px; min-height: 52px; }
+  .nav-btn { flex-direction: row; gap: 8px; font-size: 14px; min-height: 52px; }
+  .seg-btn { font-size: 15px; padding: 0 8px; }
+  .tt-cell-btn { font-size: 14px; }
+  .tt-table .tt-corner, .tt-table .tt-period { width: 52px; font-size: 13.5px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

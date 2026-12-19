@@ -112,7 +112,7 @@
           <div class="myinfo-photo-box" id="myinfo-photo-box"></div>
           <div class="myinfo-head-text">
             <span class="class-badge" id="myinfo-class-badge"></span>
-            <h3 class="myinfo-name" id="myinfo-name"></h3>
+            <h3 class="myinfo-name" id="myinfo-view-name"></h3>
           </div>
         </div>
         <dl class="info-list">
@@ -169,7 +169,34 @@
       </div>
     </section>
 
-    <!-- ============ 탭 3: 선생님(관리자) ============ -->
+    <!-- ============ 탭 3: 체육 시간표 (학생) ============ -->
+    <section class="tab-panel" id="panel-timetable" aria-labelledby="nav-timetable" hidden>
+      <div class="card">
+        <h2 class="card-title"><span class="step-dot">3</span>체육 시간표</h2>
+        <p class="card-desc">반을 고르면 이번 주 체육 시간표를 볼 수 있어요. 친구들의 개인정보는 보이지 않아요.</p>
+        <div class="chip-grid" id="timetable-class-chips" role="group" aria-label="반 선택"></div>
+        <p class="hint" id="timetable-hint">반을 선택하면 오늘 체육이 있는지와 주간 시간표가 나타나요.</p>
+        <button type="button" class="btn btn-soft btn-small btn-block tt-preview-btn" id="student-evening-preview-btn">🌙 내일 체육 팝업 미리보기</button>
+      </div>
+
+      <div class="card today-card" id="student-today-card" hidden>
+        <div class="today-label" id="student-today-label"></div>
+        <div class="today-big" id="student-today-big"></div>
+        <div class="today-sub" id="student-today-sub"></div>
+        <div class="supply-box" id="student-supply-box" hidden>
+          <div class="supply-title">🎒 오늘 체육 준비물</div>
+          <div class="supply-items" id="student-supply-items"></div>
+        </div>
+      </div>
+
+      <div class="card" id="student-week-card" hidden>
+        <h3 class="section-title" id="student-week-title">주간 체육 시간표</h3>
+        <div class="tt-scroll"><table class="tt-table tt-readonly" id="student-tt-table"></table></div>
+        <ul class="tt-summary" id="student-tt-summary"></ul>
+      </div>
+    </section>
+
+    <!-- ============ 탭 4: 선생님(관리자) ============ -->
     <section class="tab-panel" id="panel-teacher" aria-labelledby="nav-teacher" hidden>
       <div class="card" id="teacher-login-card">
         <h2 class="card-title"><span class="step-dot">3</span>선생님 화면</h2>
@@ -188,10 +215,18 @@
       <div id="teacher-app" hidden>
         <div class="admin-topbar">
           <div class="seg-control" role="tablist" aria-label="선생님 화면 메뉴">
-            <button type="button" class="seg-btn is-active" data-admin-view="faces" role="tab" aria-selected="true">얼굴·이름 보기</button>
-            <button type="button" class="seg-btn" data-admin-view="settings" role="tab" aria-selected="false">반 설정 관리</button>
+            <button type="button" class="seg-btn is-active" data-admin-view="faces" role="tab" aria-selected="true">얼굴·이름</button>
+            <button type="button" class="seg-btn" data-admin-view="timetable" role="tab" aria-selected="false">체육 시간표</button>
+            <button type="button" class="seg-btn" data-admin-view="settings" role="tab" aria-selected="false">반 설정</button>
           </div>
           <button type="button" class="btn btn-ghost btn-small" id="teacher-logout-btn">잠금</button>
+        </div>
+
+        <!-- 오늘의 체육 (관리자 상단) -->
+        <div class="card today-card today-card-admin" id="admin-today-card">
+          <div class="today-label" id="admin-today-label">오늘의 체육</div>
+          <div class="today-big" id="admin-today-big"></div>
+          <div class="today-list" id="admin-today-list"></div>
         </div>
 
         <!-- 얼굴·이름 보기 -->
@@ -212,6 +247,20 @@
           <div class="empty-state" id="student-empty" hidden>
             <div class="empty-emoji" aria-hidden="true">📸</div>
             <p class="empty-text"></p>
+          </div>
+        </div>
+
+        <!-- 체육 시간표 편집 -->
+        <div id="admin-view-timetable" hidden>
+          <div class="card">
+            <h3 class="section-title">🗓️ 주간 체육 시간표 편집</h3>
+            <p class="hint">칸을 누르고 체육 수업이 있는 반을 고르면 바로 저장돼요. 빈칸은 ‘수업 없음’이에요.</p>
+            <div class="tt-scroll"><table class="tt-table tt-edit" id="admin-tt-table"></table></div>
+            <div class="tt-period-actions">
+              <button type="button" class="btn btn-soft btn-small" id="tt-add-period">＋ 교시 추가</button>
+              <button type="button" class="btn btn-ghost btn-small" id="tt-remove-period">－ 마지막 교시 빼기</button>
+              <button type="button" class="btn btn-soft btn-small" id="admin-evening-preview-btn">🌙 내일 체육 팝업 미리보기</button>
+            </div>
           </div>
         </div>
 
@@ -283,6 +332,10 @@
         <span class="nav-icon" aria-hidden="true">🙋</span>
         <span class="nav-label">내 정보 확인</span>
       </button>
+      <button type="button" class="nav-btn" id="nav-timetable" data-tab="timetable" aria-selected="false">
+        <span class="nav-icon" aria-hidden="true">🗓️</span>
+        <span class="nav-label">체육 시간표</span>
+      </button>
       <button type="button" class="nav-btn" id="nav-teacher" data-tab="teacher" aria-selected="false">
         <span class="nav-icon" aria-hidden="true">👩‍🏫</span>
         <span class="nav-label">선생님</span>
@@ -352,6 +405,42 @@
           <button type="button" class="btn btn-soft" data-close="#edit-modal">취소</button>
         </div>
       </form>
+    </div>
+  </div>
+
+  <!-- ============ 시간표 반 선택 모달 ============ -->
+  <div class="modal-backdrop" id="tt-picker-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tt-picker-title">
+      <button type="button" class="modal-close" data-close="#tt-picker-modal" aria-label="닫기">✕</button>
+      <h2 class="modal-title" id="tt-picker-title"></h2>
+      <p class="label">체육 수업이 있는 반</p>
+      <div class="picker-list" id="tt-picker-list"></div>
+      <div class="field supply-field">
+        <label class="label" for="tt-supply-input">🎒 준비물 (메모)</label>
+        <input id="tt-supply-input" class="input" type="text" maxlength="80" placeholder="예) 실내화, 줄넘기, 개인 물통" autocomplete="off">
+        <div class="supply-quick" id="tt-supply-quick" aria-label="준비물 빠른 추가"></div>
+        <p class="hint">‘수업 없음’을 고르면 준비물도 지워져요. 고른 뒤 ‘저장하기’를 누르세요.</p>
+      </div>
+      <div class="row-actions">
+        <button type="button" class="btn btn-primary" id="tt-picker-save">저장하기</button>
+        <button type="button" class="btn btn-soft" data-close="#tt-picker-modal">취소</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 저녁 8시 내일 체육 안내 모달 ============ -->
+  <div class="modal-backdrop" id="evening-modal" hidden>
+    <div class="modal modal-small evening-modal" role="dialog" aria-modal="true" aria-labelledby="evening-title">
+      <button type="button" class="modal-close" id="evening-close" aria-label="닫기">✕</button>
+      <div class="evening-icon" aria-hidden="true">🌙</div>
+      <div class="evening-kicker" id="evening-kicker"></div>
+      <h2 class="evening-title" id="evening-title"></h2>
+      <div class="evening-body" id="evening-body"></div>
+      <div class="row-actions">
+        <button type="button" class="btn btn-primary" id="evening-ok">확인</button>
+        <button type="button" class="btn btn-soft" id="evening-mute">오늘 그만 보기</button>
+      </div>
+      <p class="hint evening-foot">저녁 8시 이후 내일 체육이 있을 때 하루 한 번 보여줘요.</p>
     </div>
   </div>
 

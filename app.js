@@ -8,6 +8,14 @@
   var STORAGE_KEY = 'pocheon-pe-v1';
   var MAX_PHOTO_DIM = 400;
   var PHOTO_QUALITY = 0.82;
+  var MAX_PERIODS = 10;
+  var DAYS = [
+    { key: 'mon', label: '월요일', short: '월' },
+    { key: 'tue', label: '화요일', short: '화' },
+    { key: 'wed', label: '수요일', short: '수' },
+    { key: 'thu', label: '목요일', short: '목' },
+    { key: 'fri', label: '금요일', short: '금' }
+  ];
 
   /* ---------- 작은 도우미 ---------- */
   function $(sel, root) { return (root || document).querySelector(sel); }
@@ -20,10 +28,23 @@
   function classLabel(c) { return c.grade + '학년 ' + c.classNo + '반'; }
 
   /* ---------- 데이터 ---------- */
+  function emptyTimetable(periodCount) {
+    var tt = {};
+    DAYS.forEach(function (d) {
+      var arr = [];
+      for (var p = 0; p < periodCount; p++) arr.push('');
+      tt[d.key] = arr;
+    });
+    return tt;
+  }
+
   function defaultDb() {
     var classes = [];
     for (var n = 1; n <= 6; n++) classes.push({ id: '5-' + n, grade: 5, classNo: n });
-    return { classes: classes, students: [], adminPin: '1234' };
+    return {
+      classes: classes, students: [], adminPin: '1234',
+      periodCount: 6, timetable: emptyTimetable(6), supplies: emptyTimetable(6)
+    };
   }
 
   function loadDb() {
@@ -69,7 +90,38 @@
         : [];
 
       var adminPin = /^\d{4,8}$/.test(String(parsed.adminPin)) ? String(parsed.adminPin) : '1234';
-      return { classes: classes, students: students, adminPin: adminPin };
+
+      var periodCount = (Number.isInteger(parsed.periodCount) && parsed.periodCount >= 1 && parsed.periodCount <= MAX_PERIODS)
+        ? parsed.periodCount : 6;
+      var timetable = emptyTimetable(periodCount);
+      var supplies = emptyTimetable(periodCount);
+      var classIds = {};
+      classes.forEach(function (c) { classIds[c.id] = true; });
+      if (parsed.timetable && typeof parsed.timetable === 'object') {
+        DAYS.forEach(function (d) {
+          var arr = parsed.timetable[d.key];
+          if (!Array.isArray(arr)) return;
+          for (var p = 0; p < periodCount; p++) {
+            var v = arr[p];
+            timetable[d.key][p] = (typeof v === 'string' && classIds[v]) ? v : '';
+          }
+        });
+      }
+      if (parsed.supplies && typeof parsed.supplies === 'object') {
+        DAYS.forEach(function (d) {
+          var arr = parsed.supplies[d.key];
+          if (!Array.isArray(arr)) return;
+          for (var p = 0; p < periodCount; p++) {
+            var sv = arr[p];
+            supplies[d.key][p] = (timetable[d.key][p] && typeof sv === 'string') ? sv.trim().slice(0, 80) : '';
+          }
+        });
+      }
+
+      return {
+        classes: classes, students: students, adminPin: adminPin,
+        periodCount: periodCount, timetable: timetable, supplies: supplies
+      };
     } catch (e) {
       return defaultDb();
     }
@@ -128,6 +180,13 @@
   var adminFilter = 'all';
   var memorizeMode = false;
   var revealedIds = {};
+
+  var ttClassId = null;
+  var ttPicker = null;
+
+  var EVENING_KEY = 'pocheon-pe-evening-v1';
+  var TT_CLASS_KEY = 'pocheon-pe-tt-class';
+  var eveningIsPreview = false;
 
   var detailStudentId = null;
   var editStudentId = null;
@@ -343,7 +402,11 @@
 
   /* ---------- 탭 ---------- */
   function switchTab(tab) {
-    if (activeTab === 'myinfo' && tab !== 'myinfo') closeMyInfo();
+    if (activeTab === 'myinfo' && tab !== 'myinfo') {
+      var viewed = findStudent(myStudentId);
+      if (viewed && findClass(viewed.classId)) { ttClassId = viewed.classId; persistTtClass(); }
+      closeMyInfo();
+    }
     activeTab = tab;
 
     $$('.nav-btn').forEach(function (b) {
@@ -352,13 +415,14 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
 
-    var panels = { register: '#panel-register', myinfo: '#panel-myinfo', teacher: '#panel-teacher' };
+    var panels = { register: '#panel-register', myinfo: '#panel-myinfo', timetable: '#panel-timetable', teacher: '#panel-teacher' };
     Object.keys(panels).forEach(function (k) {
       var el = $(panels[k]);
       if (el) el.hidden = k !== tab;
     });
 
     if (tab === 'teacher') renderTeacherArea();
+    if (tab === 'timetable') renderStudentTimetable();
     window.scrollTo(0, 0);
   }
 
@@ -439,18 +503,21 @@
 
     hideError(errEl);
     myStudentId = stu.id;
+    ttClassId = stu.classId;
+    persistTtClass();
     $('#myinfo-login-card').hidden = true;
     $('#myinfo-edit-card').hidden = true;
     $('#myinfo-view-card').hidden = false;
     renderMyInfoView();
     window.scrollTo(0, 0);
+    maybeAutoEveningStudent(stu.classId);
   }
 
   function renderMyInfoView() {
     var stu = findStudent(myStudentId);
     if (!stu) { closeMyInfo(); return; }
     $('#myinfo-class-badge').textContent = classLabelById(stu.classId);
-    $('#myinfo-name').textContent = stu.name;
+    $('#myinfo-view-name').textContent = stu.name;
     $('#myinfo-phone').textContent = stu.phone || '입력하지 않았어요';
     $('#myinfo-address').textContent = stu.address || '입력하지 않았어요';
     renderPhotoBox($('#myinfo-photo-box'), stu.photo, stu.name + ' 사진', '🙂');
@@ -510,6 +577,8 @@
     }
 
     myClassId = stu.classId;
+    ttClassId = stu.classId;
+    persistTtClass();
     $('#myinfo-edit-card').hidden = true;
     $('#myinfo-view-card').hidden = false;
     renderMyInfoView();
@@ -542,11 +611,15 @@
       b.setAttribute('aria-selected', on ? 'true' : 'false');
     });
     $('#admin-view-faces').hidden = adminView !== 'faces';
+    $('#admin-view-timetable').hidden = adminView !== 'timetable';
     $('#admin-view-settings').hidden = adminView !== 'settings';
+    renderTodayCards();
 
     if (adminView === 'faces') {
       renderAdminFilter();
       renderStudentGrid();
+    } else if (adminView === 'timetable') {
+      renderAdminTimetable();
     } else {
       renderClassManageList();
       hideError($('#add-class-error'));
@@ -569,6 +642,7 @@
     revealedIds = {};
     setMemorizeMode(false);
     renderTeacherArea();
+    maybeAutoEveningAdmin();
   }
 
   function teacherLogout() {
@@ -920,8 +994,13 @@
       okLabel: '삭제하기',
       onOk: function () {
         db.classes = db.classes.filter(function (x) { return x.id !== id; });
+        DAYS.forEach(function (d) {
+          var arr = db.timetable[d.key] || [];
+          for (var p = 0; p < arr.length; p++) if (arr[p] === id) arr[p] = '';
+        });
         if (!persist()) { toast('삭제를 저장하지 못했어요. 다시 시도해 주세요.'); return; }
         if (adminFilter === id) adminFilter = 'all';
+        if (ttClassId === id) { ttClassId = null; persistTtClass(); }
         refreshClassUIs();
         toast(classLabel(c) + ' 반을 삭제했어요.');
       }
@@ -951,6 +1030,707 @@
     toast('관리자 비밀번호를 바꿨어요. 🔐');
   }
 
+  /* =========================================================
+     체육 시간표
+     ========================================================= */
+  function dayLabelByJsDay(jsDay) {
+    var names = ['일요일', '월요일', '화요일', '수요일', '목요일', '금요일', '토요일'];
+    return names[jsDay] || '';
+  }
+
+  function todayInfo() {
+    var jsDay = new Date().getDay();
+    if (jsDay >= 1 && jsDay <= 5) return { isSchoolDay: true, day: DAYS[jsDay - 1], jsDay: jsDay };
+    return { isSchoolDay: false, day: null, jsDay: jsDay };
+  }
+
+  function shortClassLabel(c) {
+    return c.grade === 5 ? (c.classNo + '반') : (c.grade + '-' + c.classNo);
+  }
+
+  function slotSupply(dayKey, p) {
+    var arr = db.supplies[dayKey] || [];
+    return String(arr[p] || '').trim();
+  }
+
+  function splitSupplyItems(str) {
+    return String(str || '')
+      .split(/[,\uFF0C\u318D\u00B7/]+/)
+      .map(function (s) { return s.trim(); })
+      .filter(Boolean);
+  }
+
+  function dayEntries(dayKey) {
+    var arr = db.timetable[dayKey] || [];
+    var out = [];
+    for (var p = 0; p < db.periodCount; p++) {
+      var cid = arr[p] || '';
+      var cls = cid ? findClass(cid) : null;
+      if (cls) out.push({ period: p + 1, classId: cid, cls: cls, supply: slotSupply(dayKey, p) });
+    }
+    return out;
+  }
+
+  function todayEntries() {
+    var t = todayInfo();
+    if (!t.isSchoolDay) return [];
+    return dayEntries(t.day.key);
+  }
+
+  function todaysPeriodsForClass(classId) {
+    var t = todayInfo();
+    if (!t.isSchoolDay) return [];
+    var arr = db.timetable[t.day.key] || [];
+    var out = [];
+    for (var p = 0; p < db.periodCount; p++) if (arr[p] === classId) out.push(p + 1);
+    return out;
+  }
+
+  function nextPeForClass(classId) {
+    var t = todayInfo();
+    for (var off = (t.isSchoolDay ? 0 : 1); off <= 8; off++) {
+      var jsDay = (t.jsDay + off) % 7;
+      if (jsDay < 1 || jsDay > 5) continue;
+      var d = DAYS[jsDay - 1];
+      var arr = db.timetable[d.key] || [];
+      for (var p = 0; p < db.periodCount; p++) {
+        if (arr[p] === classId) {
+          var isToday = t.isSchoolDay && off === 0;
+          return { label: (isToday ? '오늘 ' : '') + d.label + ' ' + (p + 1) + '교시', isToday: isToday };
+        }
+      }
+    }
+    return null;
+  }
+
+  function renderTodayCards() {
+    renderAdminToday();
+    renderStudentToday();
+  }
+
+  function renderAdminToday() {
+    var aLabel = $('#admin-today-label');
+    if (!aLabel) return;
+    var t = todayInfo();
+    var entries = todayEntries();
+    var big = $('#admin-today-big');
+    var list = $('#admin-today-list');
+    list.textContent = '';
+
+    if (!t.isSchoolDay) {
+      aLabel.textContent = '오늘의 체육 · ' + dayLabelByJsDay(t.jsDay);
+      big.textContent = '오늘은 ' + dayLabelByJsDay(t.jsDay) + '이에요';
+      var note = document.createElement('span');
+      note.textContent = '주말에는 체육 수업이 없어요.';
+      list.appendChild(note);
+      return;
+    }
+
+    aLabel.textContent = '오늘의 체육 · ' + t.day.label;
+    if (!entries.length) {
+      big.textContent = '오늘은 체육 수업이 없어요';
+      var hint = document.createElement('span');
+      hint.textContent = '‘체육 시간표’에서 오늘 시간표를 채워 보세요.';
+      list.appendChild(hint);
+      return;
+    }
+
+    big.textContent = '오늘 ' + entries.map(function (e) { return e.period + '교시'; }).join(', ') + '에 체육이 있어요';
+    entries.forEach(function (e) {
+      var chip = document.createElement('span');
+      chip.className = 'today-chip';
+      var main = document.createElement('span');
+      main.textContent = e.period + '교시 · ' + classLabel(e.cls);
+      chip.appendChild(main);
+      if (e.supply) {
+        var sup = document.createElement('span');
+        sup.className = 'today-chip-supply';
+        sup.textContent = '🎒 ' + e.supply;
+        chip.appendChild(sup);
+      }
+      list.appendChild(chip);
+    });
+  }
+
+  function renderStudentToday() {
+    var card = $('#student-today-card');
+    if (!card) return;
+    var cls = ttClassId ? findClass(ttClassId) : null;
+    if (!cls) { card.hidden = true; return; }
+    card.hidden = false;
+
+    var t = todayInfo();
+    var periods = todaysPeriodsForClass(cls.id);
+    var big = $('#student-today-big');
+    var sub = $('#student-today-sub');
+    $('#student-today-label').textContent = classLabel(cls) + ' · 오늘 ' + dayLabelByJsDay(t.jsDay);
+
+    if (!t.isSchoolDay) {
+      big.textContent = '오늘은 ' + dayLabelByJsDay(t.jsDay) + ' — 체육 수업이 없어요';
+    } else if (!periods.length) {
+      big.textContent = '오늘은 체육 수업이 없어요';
+    } else {
+      big.textContent = '오늘 ' + periods.map(function (p) { return p + '교시'; }).join(', ') + '에 체육이 있어요! 🏃';
+    }
+
+    var next = nextPeForClass(cls.id);
+    if (!next) {
+      sub.textContent = '이번 주에는 체육 시간표가 없어요.';
+    } else if (next.isToday && periods.length) {
+      sub.textContent = '준비운동 잊지 말고 즐겁게 체육 시간을 보내요!';
+    } else {
+      sub.textContent = '다음 체육 시간은 ' + next.label + '이에요.';
+    }
+
+    // 오늘 체육 준비물 강조 카드
+    var supplyBox = $('#student-supply-box');
+    var supplyItems = $('#student-supply-items');
+    if (supplyBox && supplyItems) {
+      supplyItems.textContent = '';
+      if (!t.isSchoolDay || !periods.length) {
+        supplyBox.hidden = true;
+      } else {
+        supplyBox.hidden = false;
+        var tokens = [];
+        var dayArr = db.timetable[t.day.key] || [];
+        for (var pi = 0; pi < db.periodCount; pi++) {
+          if (dayArr[pi] !== cls.id) continue;
+          splitSupplyItems(slotSupply(t.day.key, pi)).forEach(function (tok) {
+            if (tokens.indexOf(tok) === -1) tokens.push(tok);
+          });
+        }
+        if (tokens.length) {
+          tokens.forEach(function (tok) {
+            var tag = document.createElement('span');
+            tag.className = 'supply-tag';
+            tag.textContent = tok;
+            supplyItems.appendChild(tag);
+          });
+        } else {
+          var none = document.createElement('span');
+          none.className = 'supply-empty';
+          none.textContent = '따로 챙길 준비물은 없어요. 편한 옷차림으로 오세요!';
+          supplyItems.appendChild(none);
+        }
+      }
+    }
+  }
+
+  function renderStudentWeek() {
+    var weekCard = $('#student-week-card');
+    var hint = $('#timetable-hint');
+    if (!weekCard) return;
+    var cls = ttClassId ? findClass(ttClassId) : null;
+    if (!cls) {
+      weekCard.hidden = true;
+      if (hint) hint.hidden = false;
+      return;
+    }
+    if (hint) hint.hidden = true;
+    weekCard.hidden = false;
+    $('#student-week-title').textContent = classLabel(cls) + ' 주간 체육 시간표';
+
+    var t = todayInfo();
+    var table = $('#student-tt-table');
+    table.textContent = '';
+
+    var thead = document.createElement('thead');
+    var headRow = document.createElement('tr');
+    var corner = document.createElement('th');
+    corner.className = 'tt-corner';
+    corner.textContent = '요일';
+    headRow.appendChild(corner);
+    for (var p = 0; p < db.periodCount; p++) {
+      var th = document.createElement('th');
+      th.textContent = (p + 1) + '교시';
+      headRow.appendChild(th);
+    }
+    thead.appendChild(headRow);
+    table.appendChild(thead);
+
+    var tbody = document.createElement('tbody');
+    var summary = $('#student-tt-summary');
+    summary.textContent = '';
+    var anyPeriod = false;
+
+    DAYS.forEach(function (d) {
+      var arr = db.timetable[d.key] || [];
+      var isToday = t.isSchoolDay && t.day.key === d.key;
+      var tr = document.createElement('tr');
+      if (isToday) tr.className = 'is-today';
+      var dayTh = document.createElement('th');
+      dayTh.className = 'tt-day';
+      dayTh.textContent = d.short;
+      if (isToday) {
+        var mark = document.createElement('span');
+        mark.className = 'today-mark';
+        mark.textContent = '오늘';
+        dayTh.appendChild(mark);
+      }
+      tr.appendChild(dayTh);
+
+      var has = [];
+      for (var p2 = 0; p2 < db.periodCount; p2++) {
+        var on = arr[p2] === cls.id;
+        if (on) has.push((p2 + 1) + '교시');
+        var td = document.createElement('td');
+        if (on) {
+          td.className = 'tt-on';
+          td.textContent = '🏃';
+        }
+        td.setAttribute('aria-label', d.label + ' ' + (p2 + 1) + '교시 ' + (on ? '체육' : '수업 없음'));
+        tr.appendChild(td);
+      }
+      tbody.appendChild(tr);
+
+      if (has.length) {
+        anyPeriod = true;
+        var sups = [];
+        for (var p3 = 0; p3 < db.periodCount; p3++) {
+          if (arr[p3] === cls.id) {
+            var sstr = slotSupply(d.key, p3);
+            if (sstr && sups.indexOf(sstr) === -1) sups.push(sstr);
+          }
+        }
+        var li = document.createElement('li');
+        li.textContent = (isToday ? '오늘 · ' : '') + d.label + ' ' + has.join(', ') + (sups.length ? '  🎒 ' + sups.join(' / ') : '');
+        summary.appendChild(li);
+      }
+    });
+    table.appendChild(tbody);
+
+    if (!anyPeriod) {
+      var emptyLi = document.createElement('li');
+      emptyLi.className = 'tt-summary-empty';
+      emptyLi.textContent = '이번 주에는 ' + classLabel(cls) + ' 체육 수업이 없어요.';
+      summary.appendChild(emptyLi);
+    }
+  }
+
+  function renderStudentTimetable() {
+    paintTimetableClasses();
+    renderTodayCards();
+    renderStudentWeek();
+  }
+
+  function paintTimetableClasses() {
+    if (ttClassId && !findClass(ttClassId)) ttClassId = null;
+    renderClassChips($('#timetable-class-chips'), ttClassId, function (id) {
+      ttClassId = id;
+      persistTtClass();
+      paintTimetableClasses();
+      renderTodayCards();
+      renderStudentWeek();
+      maybeAutoEveningStudent(id);
+    });
+  }
+
+  function renderAdminTimetable() {
+    var table = $('#admin-tt-table');
+    if (!table) return;
+    table.textContent = '';
+
+    var thead = document.createElement('thead');
+    var hr = document.createElement('tr');
+    var corner = document.createElement('th');
+    corner.className = 'tt-corner';
+    corner.textContent = '교시';
+    hr.appendChild(corner);
+    DAYS.forEach(function (d) {
+      var th = document.createElement('th');
+      th.textContent = d.short;
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    var tbody = document.createElement('tbody');
+    for (var p = 0; p < db.periodCount; p++) {
+      (function (periodIdx) {
+        var tr = document.createElement('tr');
+        var pth = document.createElement('th');
+        pth.className = 'tt-period';
+        pth.textContent = (periodIdx + 1) + '교시';
+        tr.appendChild(pth);
+        DAYS.forEach(function (d) {
+          var arr = db.timetable[d.key] || [];
+          var classId = arr[periodIdx] || '';
+          var c = classId ? findClass(classId) : null;
+          var td = document.createElement('td');
+          var btn = document.createElement('button');
+          btn.type = 'button';
+          var supply = slotSupply(d.key, periodIdx);
+          btn.className = 'tt-cell-btn' + (c ? ' has-class' : '');
+          btn.dataset.day = d.key;
+          btn.dataset.period = String(periodIdx);
+          var mainSpan = document.createElement('span');
+          mainSpan.className = 'tt-cell-main';
+          mainSpan.textContent = c ? shortClassLabel(c) : '–';
+          btn.appendChild(mainSpan);
+          if (c && supply) {
+            var noteSpan = document.createElement('span');
+            noteSpan.className = 'tt-cell-note';
+            noteSpan.textContent = '🎒';
+            btn.appendChild(noteSpan);
+          }
+          btn.setAttribute('aria-label', d.label + ' ' + (periodIdx + 1) + '교시 ' + (c ? classLabel(c) + (supply ? ' 준비물 ' + supply : '') : '수업 없음') + ' — 눌러서 바꾸기');
+          btn.addEventListener('click', function () { openTtPicker(d.key, periodIdx); });
+          td.appendChild(btn);
+          tr.appendChild(td);
+        });
+        tbody.appendChild(tr);
+      })(p);
+    }
+    table.appendChild(tbody);
+
+    var addBtn = $('#tt-add-period');
+    var rmBtn = $('#tt-remove-period');
+    if (addBtn) addBtn.disabled = db.periodCount >= MAX_PERIODS;
+    if (rmBtn) rmBtn.disabled = db.periodCount <= 1;
+  }
+
+  function openTtPicker(dayKey, periodIdx) {
+    var day = null;
+    DAYS.forEach(function (x) { if (x.key === dayKey) day = x; });
+    var currentId = ((db.timetable[dayKey] || [])[periodIdx]) || '';
+    ttPicker = { day: dayKey, period: periodIdx, classId: currentId };
+
+    $('#tt-picker-title').textContent = (day ? day.label : '') + ' ' + (periodIdx + 1) + '교시 체육';
+    $('#tt-supply-input').value = slotSupply(dayKey, periodIdx);
+
+    var list = $('#tt-picker-list');
+    list.textContent = '';
+
+    var none = document.createElement('button');
+    none.type = 'button';
+    none.className = 'picker-item' + (currentId === '' ? ' is-selected' : '');
+    none.textContent = '수업 없음';
+    none.dataset.classId = '';
+    none.addEventListener('click', function () { pickTtClass(''); });
+    list.appendChild(none);
+
+    sortedClasses().forEach(function (c) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'picker-item' + (currentId === c.id ? ' is-selected' : '');
+      b.textContent = classLabel(c);
+      b.dataset.classId = c.id;
+      b.addEventListener('click', function () { pickTtClass(c.id); });
+      list.appendChild(b);
+    });
+
+    renderSupplyQuick();
+    openModal('#tt-picker-modal');
+  }
+
+  function pickTtClass(classId) {
+    if (!ttPicker) return;
+    ttPicker.classId = classId;
+    $$('#tt-picker-list .picker-item').forEach(function (b) {
+      b.classList.toggle('is-selected', (b.dataset.classId || '') === classId);
+    });
+  }
+
+  function renderSupplyQuick() {
+    var box = $('#tt-supply-quick');
+    if (!box) return;
+    box.textContent = '';
+    ['실내화', '줄넘기', '개인 물통', '운동화', '수건'].forEach(function (word) {
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.textContent = '+ ' + word;
+      b.addEventListener('click', function () {
+        var input = $('#tt-supply-input');
+        var items = splitSupplyItems(input.value);
+        if (items.indexOf(word) === -1) items.push(word);
+        input.value = items.join(', ');
+        input.focus();
+      });
+      box.appendChild(b);
+    });
+  }
+
+  function saveTtPicker() {
+    if (!ttPicker) return;
+    var dayKey = ttPicker.day;
+    var periodIdx = ttPicker.period;
+    var classId = ttPicker.classId || '';
+    var supply = classId ? $('#tt-supply-input').value.trim().slice(0, 80) : '';
+
+    if (!db.timetable[dayKey]) db.timetable[dayKey] = [];
+    if (!db.supplies[dayKey]) db.supplies[dayKey] = [];
+    var beforeClass = db.timetable[dayKey][periodIdx] || '';
+    var beforeSupply = db.supplies[dayKey][periodIdx] || '';
+    db.timetable[dayKey][periodIdx] = classId;
+    db.supplies[dayKey][periodIdx] = supply;
+
+    if (!persist()) {
+      db.timetable[dayKey][periodIdx] = beforeClass;
+      db.supplies[dayKey][periodIdx] = beforeSupply;
+      toast('저장하지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+
+    closeModal('#tt-picker-modal');
+    ttPicker = null;
+    renderAdminTimetable();
+    renderTodayCards();
+    renderStudentWeek();
+    var day = null;
+    DAYS.forEach(function (x) { if (x.key === dayKey) day = x; });
+    var c = classId ? findClass(classId) : null;
+    toast((day ? day.label : '') + ' ' + (periodIdx + 1) + '교시: ' + (c ? classLabel(c) : '수업 없음') + (supply && c ? ' · 🎒 ' + supply : '') + ' 저장됨');
+  }
+
+  function addPeriod() {
+    if (db.periodCount >= MAX_PERIODS) return;
+    db.periodCount += 1;
+    DAYS.forEach(function (d) {
+      while (db.timetable[d.key].length < db.periodCount) db.timetable[d.key].push('');
+      while (db.supplies[d.key].length < db.periodCount) db.supplies[d.key].push('');
+    });
+    if (!persist()) {
+      db.periodCount -= 1;
+      DAYS.forEach(function (d) { db.timetable[d.key].pop(); db.supplies[d.key].pop(); });
+      toast('저장하지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    renderAdminTimetable();
+    renderTodayCards();
+    renderStudentWeek();
+    toast(db.periodCount + '교시를 추가했어요.');
+  }
+
+  function removePeriod() {
+    if (db.periodCount <= 1) return;
+    var lastIdx = db.periodCount - 1;
+    var hasAny = DAYS.some(function (d) { return !!(db.timetable[d.key] || [])[lastIdx]; });
+    if (hasAny) {
+      openConfirm({
+        title: '교시 빼기',
+        message: db.periodCount + '교시에 체육 수업이 있어요.\n교시를 빼면 그 수업도 지워져요.',
+        okLabel: '빼기',
+        onOk: doRemovePeriod
+      });
+    } else {
+      doRemovePeriod();
+    }
+  }
+
+  function doRemovePeriod() {
+    if (db.periodCount <= 1) return;
+    var lastIdx = db.periodCount - 1;
+    var backupCells = DAYS.map(function (d) { return (db.timetable[d.key] || [])[lastIdx] || ''; });
+    var backupSupplyCells = DAYS.map(function (d) { return (db.supplies[d.key] || [])[lastIdx] || ''; });
+    db.periodCount -= 1;
+    DAYS.forEach(function (d) {
+      db.timetable[d.key].length = db.periodCount;
+      db.supplies[d.key].length = db.periodCount;
+    });
+    if (!persist()) {
+      db.periodCount += 1;
+      DAYS.forEach(function (d, i) {
+        db.timetable[d.key][lastIdx] = backupCells[i];
+        db.supplies[d.key][lastIdx] = backupSupplyCells[i];
+      });
+      toast('저장하지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    renderAdminTimetable();
+    renderTodayCards();
+    renderStudentWeek();
+    toast(db.periodCount + '교시까지로 줄였어요.');
+  }
+
+  /* =========================================================
+     저녁 8시 내일 체육 안내 팝업
+     ========================================================= */
+  function dateStrLocal(d) {
+    var y = d.getFullYear();
+    var m = String(d.getMonth() + 1);
+    var day = String(d.getDate());
+    return y + '-' + (m.length < 2 ? '0' + m : m) + '-' + (day.length < 2 ? '0' + day : day);
+  }
+
+  function isEveningNow() {
+    return new Date().getHours() >= 20;
+  }
+
+  function eveningDismissedToday() {
+    try { return localStorage.getItem(EVENING_KEY) === dateStrLocal(new Date()); } catch (e) { return false; }
+  }
+
+  function markEveningDismissed() {
+    try { localStorage.setItem(EVENING_KEY, dateStrLocal(new Date())); } catch (e) { /* ignore */ }
+  }
+
+  function tomorrowInfo() {
+    var d = new Date();
+    d.setDate(d.getDate() + 1);
+    var jsDay = d.getDay();
+    if (jsDay >= 1 && jsDay <= 5) return { isSchoolDay: true, day: DAYS[jsDay - 1], jsDay: jsDay };
+    return { isSchoolDay: false, day: null, jsDay: jsDay };
+  }
+
+  function periodsForClassOnDay(classId, dayKey) {
+    var arr = db.timetable[dayKey] || [];
+    var out = [];
+    for (var p = 0; p < db.periodCount; p++) if (arr[p] === classId) out.push(p + 1);
+    return out;
+  }
+
+  function suppliesForClassOnDay(classId, dayKey) {
+    var arr = db.timetable[dayKey] || [];
+    var tokens = [];
+    for (var p = 0; p < db.periodCount; p++) {
+      if (arr[p] !== classId) continue;
+      splitSupplyItems(slotSupply(dayKey, p)).forEach(function (t) {
+        if (tokens.indexOf(t) === -1) tokens.push(t);
+      });
+    }
+    return tokens;
+  }
+
+  function persistTtClass() {
+    try {
+      if (ttClassId) localStorage.setItem(TT_CLASS_KEY, ttClassId);
+      else localStorage.removeItem(TT_CLASS_KEY);
+    } catch (e) { /* ignore */ }
+  }
+
+  function openEveningStudent(classId, preview) {
+    var cls = classId ? findClass(classId) : null;
+    if (!cls) return;
+    var tm = tomorrowInfo();
+    eveningIsPreview = !!preview;
+    $('#evening-kicker').textContent = (preview ? '미리보기 · ' : '') + '내일 ' + dayLabelByJsDay(tm.jsDay) + ' 체육';
+    var title = $('#evening-title');
+    var body = $('#evening-body');
+    body.textContent = '';
+
+    if (!tm.isSchoolDay) {
+      title.textContent = '내일은 주말이에요';
+      var p = document.createElement('p');
+      p.className = 'evening-line';
+      p.textContent = '내일은 ' + dayLabelByJsDay(tm.jsDay) + '이에요. 체육 수업이 없으니 푹 쉬어요!';
+      body.appendChild(p);
+    } else {
+      var periods = periodsForClassOnDay(cls.id, tm.day.key);
+      if (!periods.length) {
+        title.textContent = '내일은 체육 수업이 없어요';
+        var p2 = document.createElement('p');
+        p2.className = 'evening-line';
+        p2.textContent = '내일(' + tm.day.label + ')은 ' + classLabel(cls) + ' 체육 시간이 없어요.';
+        body.appendChild(p2);
+      } else {
+        title.textContent = '내일은 체육 시간이 있는 날이에요!';
+        var head = document.createElement('p');
+        head.className = 'evening-line evening-strong';
+        head.textContent = classLabel(cls) + ' · 내일(' + tm.day.label + ') ' + periods.map(function (x) { return x + '교시'; }).join(', ');
+        body.appendChild(head);
+
+        var tokens = suppliesForClassOnDay(cls.id, tm.day.key);
+        var supBox = document.createElement('div');
+        supBox.className = 'evening-supply';
+        var supTitle = document.createElement('div');
+        supTitle.className = 'supply-title';
+        supTitle.textContent = '🎒 준비물';
+        supBox.appendChild(supTitle);
+        var items = document.createElement('div');
+        items.className = 'supply-items';
+        if (tokens.length) {
+          tokens.forEach(function (t) {
+            var tag = document.createElement('span');
+            tag.className = 'supply-tag';
+            tag.textContent = t;
+            items.appendChild(tag);
+          });
+        } else {
+          var none = document.createElement('span');
+          none.className = 'supply-empty';
+          none.textContent = '따로 챙길 준비물은 없어요.';
+          items.appendChild(none);
+        }
+        supBox.appendChild(items);
+        body.appendChild(supBox);
+      }
+    }
+    openModal('#evening-modal');
+  }
+
+  function openEveningAdmin(preview) {
+    var tm = tomorrowInfo();
+    eveningIsPreview = !!preview;
+    $('#evening-kicker').textContent = (preview ? '미리보기 · ' : '') + '내일 ' + dayLabelByJsDay(tm.jsDay) + ' 체육';
+    var title = $('#evening-title');
+    var body = $('#evening-body');
+    body.textContent = '';
+
+    if (!tm.isSchoolDay) {
+      title.textContent = '내일은 주말이에요';
+      var p = document.createElement('p');
+      p.className = 'evening-line';
+      p.textContent = '내일은 ' + dayLabelByJsDay(tm.jsDay) + '이에요. 체육 수업이 없어요.';
+      body.appendChild(p);
+    } else {
+      var entries = dayEntries(tm.day.key);
+      if (!entries.length) {
+        title.textContent = '내일은 체육 수업이 없어요';
+        var p2 = document.createElement('p');
+        p2.className = 'evening-line';
+        p2.textContent = '내일(' + tm.day.label + ')에는 등록된 체육 수업이 없어요.';
+        body.appendChild(p2);
+      } else {
+        title.textContent = '내일 체육 수업 일정';
+        var head = document.createElement('p');
+        head.className = 'evening-line evening-strong';
+        head.textContent = '내일(' + tm.day.label + ') · 총 ' + entries.length + '개 수업';
+        body.appendChild(head);
+        entries.forEach(function (e) {
+          var item = document.createElement('div');
+          item.className = 'evening-item';
+          var main = document.createElement('div');
+          main.className = 'evening-item-main';
+          main.textContent = e.period + '교시 · ' + classLabel(e.cls);
+          item.appendChild(main);
+          var sub = document.createElement('div');
+          sub.className = 'evening-item-sub' + (e.supply ? '' : ' is-empty');
+          sub.textContent = e.supply ? '🎒 ' + e.supply : '🎒 준비물 미입력';
+          item.appendChild(sub);
+          body.appendChild(item);
+        });
+      }
+    }
+    openModal('#evening-modal');
+  }
+
+  function closeEveningModal() {
+    closeModal('#evening-modal');
+    if (!eveningIsPreview) markEveningDismissed();
+    eveningIsPreview = false;
+  }
+
+  function maybeAutoEveningStudent(classId) {
+    if (!classId || !findClass(classId)) return false;
+    if (!$('#evening-modal').hidden) return false;
+    if (!isEveningNow() || eveningDismissedToday()) return false;
+    var tm = tomorrowInfo();
+    if (!tm.isSchoolDay) return false;
+    if (!periodsForClassOnDay(classId, tm.day.key).length) return false;
+    openEveningStudent(classId, false);
+    return true;
+  }
+
+  function maybeAutoEveningAdmin() {
+    if (!$('#evening-modal').hidden) return false;
+    if (!isEveningNow() || eveningDismissedToday()) return false;
+    var tm = tomorrowInfo();
+    if (!tm.isSchoolDay) return false;
+    if (!dayEntries(tm.day.key).length) return false;
+    openEveningAdmin(false);
+    return true;
+  }
+
   /* ---------- 전체 갱신 ---------- */
   function refreshClassUIs() {
     if (registerClassId && !findClass(registerClassId)) registerClassId = null;
@@ -961,7 +1741,11 @@
     paintRegisterClasses();
     paintMyinfoClasses();
     paintMyEditClasses();
+    paintTimetableClasses();
     populateEditClassSelect();
+    renderTodayCards();
+    renderAdminTimetable();
+    renderStudentWeek();
 
     if (adminLoggedIn) {
       renderAdminFilter();
@@ -1050,6 +1834,14 @@
     $('#add-class-form').addEventListener('submit', onAddClassSubmit);
     $('#change-pin-form').addEventListener('submit', onChangePinSubmit);
 
+    // 체육 시간표 교시 추가/빼기
+    $('#tt-add-period').addEventListener('click', addPeriod);
+    $('#tt-remove-period').addEventListener('click', removePeriod);
+    $('#tt-picker-save').addEventListener('click', saveTtPicker);
+    $('#tt-supply-input').addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); saveTtPicker(); }
+    });
+
     // 모달 닫기 버튼
     $$('[data-close]').forEach(function (btn) {
       btn.addEventListener('click', function () { closeModal(btn.dataset.close); });
@@ -1062,6 +1854,8 @@
         if (backdrop.id === 'confirm-modal') {
           confirmCallback = null;
           closeModal('#confirm-modal');
+        } else if (backdrop.id === 'evening-modal') {
+          closeEveningModal();
         } else {
           closeModal('#' + backdrop.id);
         }
@@ -1080,10 +1874,22 @@
       if (cb) cb();
     });
 
+    // 저녁 8시 내일 체육 팝업
+    $('#evening-ok').addEventListener('click', closeEveningModal);
+    $('#evening-mute').addEventListener('click', closeEveningModal);
+    $('#evening-close').addEventListener('click', closeEveningModal);
+    $('#student-evening-preview-btn').addEventListener('click', function () {
+      if (!ttClassId || !findClass(ttClassId)) { toast('먼저 위에서 반을 선택해 주세요.'); return; }
+      openEveningStudent(ttClassId, true);
+    });
+    $('#admin-evening-preview-btn').addEventListener('click', function () { openEveningAdmin(true); });
+
     // ESC 키로 닫기
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
-      if (!$('#confirm-modal').hidden) {
+      if (!$('#evening-modal').hidden) {
+        closeEveningModal();
+      } else if (!$('#confirm-modal').hidden) {
         confirmCallback = null;
         closeModal('#confirm-modal');
       } else if (!$('#edit-modal').hidden) {
@@ -1106,8 +1912,17 @@
   function init() {
     renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
     bindEvents();
+
+    try {
+      var savedClass = localStorage.getItem(TT_CLASS_KEY);
+      if (savedClass && findClass(savedClass)) ttClassId = savedClass;
+    } catch (e) { /* ignore */ }
+
     refreshClassUIs();
     renderTeacherArea();
+
+    // 저녁 8시 이후: 저장된 반이 있고 내일 체육이 있으면 팝업
+    if (ttClassId) maybeAutoEveningStudent(ttClassId);
 
     // 서비스 워커 (홈 화면에 추가/PWA 설치 지원)
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
