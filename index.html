@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>포천초 씽씽체육</title>
+  <meta name="description" content="포천초등학교 씽씽체육 시간 — 내 정보 등록, 내 정보 확인·수정, 선생님의 얼굴·이름 보기">
+  <meta name="theme-color" content="#17b57f">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="씽씽체육">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="icon" type="image/png" href="logo.png">
+  <link rel="apple-touch-icon" href="logo.png">
+  <link rel="manifest" href="manifest.json">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <img src="logo.png" alt="포천초 씽씽체육 로고" class="app-logo" width="58" height="58">
+      <div class="app-title-wrap">
+        <h1 class="app-title">포천초 씽씽체육</h1>
+        <p class="app-subtitle">신나는 체육 시간, 우리 반 친구들!</p>
+      </div>
+    </div>
+    <div class="demo-banner" role="note">시안 체험 모드 (현재 기기에만 저장 · 확정 후 공용 저장소 연결 예정)</div>
+  </header>
+
+  <main id="main">
+
+    <!-- ============ 탭 1: 내 정보 등록 ============ -->
+    <section class="tab-panel" id="panel-register" aria-labelledby="nav-register">
+      <div class="card">
+        <h2 class="card-title"><span class="step-dot">1</span>내 정보 등록</h2>
+        <p class="card-desc">반, 이름, 사진, 연락처를 적고 나만의 4자리 비밀번호를 정해요.</p>
+
+        <form id="register-form" novalidate autocomplete="off">
+          <div class="field">
+            <span class="label">반 <span class="req">*</span></span>
+            <div class="chip-grid" id="register-class-chips" role="group" aria-label="반 선택"></div>
+          </div>
+
+          <div class="field">
+            <label class="label" for="register-name">이름 <span class="req">*</span></label>
+            <input id="register-name" class="input" type="text" maxlength="20" placeholder="예) 홍길동" autocomplete="off">
+          </div>
+
+          <div class="field">
+            <span class="label">내 사진</span>
+            <div class="photo-picker">
+              <div class="photo-preview" id="register-photo-preview"></div>
+              <div class="photo-picker-actions">
+                <button type="button" class="btn btn-soft" id="register-photo-btn">📷 사진 찍기 / 고르기</button>
+                <button type="button" class="btn btn-ghost btn-small" id="register-photo-remove" hidden>사진 지우기</button>
+                <p class="hint">스마트폰 카메라나 갤러리에서 고를 수 있어요. 사진은 최대 400px 크기로 자동 저장돼요.</p>
+              </div>
+              <input type="file" id="register-photo-input" accept="image/*" hidden>
+            </div>
+          </div>
+
+          <div class="field">
+            <label class="label" for="register-phone">전화번호 <span class="opt">(선택)</span></label>
+            <input id="register-phone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="010-1234-5678" autocomplete="off">
+          </div>
+
+          <div class="field">
+            <label class="label" for="register-address">주소 <span class="opt">(선택)</span></label>
+            <input id="register-address" class="input" type="text" maxlength="100" placeholder="예) 포천시 군내면 ..." autocomplete="off">
+          </div>
+
+          <div class="field">
+            <label class="label" for="register-pin">비밀번호 (숫자 4자리) <span class="req">*</span></label>
+            <input id="register-pin" class="input input-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password">
+            <p class="hint">‘내 정보 확인·수정’에서 내 정보를 볼 때 쓰는 나만의 숫자 4자리예요.</p>
+          </div>
+
+          <p class="form-error" id="register-error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-big btn-block">등록하기</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- ============ 탭 2: 내 정보 확인·수정 ============ -->
+    <section class="tab-panel" id="panel-myinfo" aria-labelledby="nav-myinfo" hidden>
+      <div class="card" id="myinfo-login-card">
+        <h2 class="card-title"><span class="step-dot">2</span>내 정보 확인·수정</h2>
+        <p class="card-desc">반, 이름, 비밀번호를 입력하면 <b>내 정보만</b> 볼 수 있어요. 다른 친구 정보는 보이지 않아요.</p>
+
+        <form id="myinfo-form" novalidate autocomplete="off">
+          <div class="field">
+            <span class="label">반 <span class="req">*</span></span>
+            <div class="chip-grid" id="myinfo-class-chips" role="group" aria-label="반 선택"></div>
+          </div>
+          <div class="field">
+            <label class="label" for="myinfo-name">이름 <span class="req">*</span></label>
+            <input id="myinfo-name" class="input" type="text" maxlength="20" placeholder="내 이름" autocomplete="off">
+          </div>
+          <div class="field">
+            <label class="label" for="myinfo-pin">비밀번호 (숫자 4자리) <span class="req">*</span></label>
+            <input id="myinfo-pin" class="input input-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password">
+          </div>
+          <p class="form-error" id="myinfo-error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-big btn-block">내 정보 확인</button>
+        </form>
+      </div>
+
+      <div class="card" id="myinfo-view-card" hidden>
+        <h2 class="card-title"><span class="step-dot">2</span>내 정보</h2>
+        <div class="myinfo-head">
+          <div class="myinfo-photo-box" id="myinfo-photo-box"></div>
+          <div class="myinfo-head-text">
+            <span class="class-badge" id="myinfo-class-badge"></span>
+            <h3 class="myinfo-name" id="myinfo-name"></h3>
+          </div>
+        </div>
+        <dl class="info-list">
+          <div class="info-row"><dt>전화번호</dt><dd id="myinfo-phone"></dd></div>
+          <div class="info-row"><dt>주소</dt><dd id="myinfo-address"></dd></div>
+        </dl>
+        <div class="row-actions">
+          <button type="button" class="btn btn-primary" id="myinfo-edit-btn">✏️ 수정하기</button>
+          <button type="button" class="btn btn-soft" id="myinfo-logout-btn">닫기</button>
+        </div>
+      </div>
+
+      <div class="card" id="myinfo-edit-card" hidden>
+        <h2 class="card-title"><span class="step-dot">2</span>내 정보 수정</h2>
+        <form id="myedit-form" novalidate autocomplete="off">
+          <div class="field">
+            <span class="label">내 사진</span>
+            <div class="photo-picker">
+              <div class="photo-preview" id="myedit-photo-preview"></div>
+              <div class="photo-picker-actions">
+                <button type="button" class="btn btn-soft" id="myedit-photo-btn">📷 사진 바꾸기</button>
+                <button type="button" class="btn btn-ghost btn-small" id="myedit-photo-remove" hidden>사진 지우기</button>
+                <input type="file" id="myedit-photo-input" accept="image/*" hidden>
+              </div>
+            </div>
+          </div>
+          <div class="field">
+            <span class="label">반 <span class="req">*</span></span>
+            <div class="chip-grid" id="myedit-class-chips" role="group" aria-label="반 선택"></div>
+          </div>
+          <div class="field">
+            <label class="label" for="myedit-name">이름 <span class="req">*</span></label>
+            <input id="myedit-name" class="input" type="text" maxlength="20">
+          </div>
+          <div class="field">
+            <label class="label" for="myedit-phone">전화번호 <span class="opt">(선택)</span></label>
+            <input id="myedit-phone" class="input" type="tel" inputmode="tel" maxlength="20" placeholder="010-1234-5678">
+          </div>
+          <div class="field">
+            <label class="label" for="myedit-address">주소 <span class="opt">(선택)</span></label>
+            <input id="myedit-address" class="input" type="text" maxlength="100" placeholder="예) 포천시 군내면 ...">
+          </div>
+          <div class="field">
+            <label class="label" for="myedit-pin">새 비밀번호 (바꿀 때만 입력)</label>
+            <input id="myedit-pin" class="input input-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password">
+            <p class="hint">비우면 지금 비밀번호 그대로 유지돼요.</p>
+          </div>
+          <p class="form-error" id="myedit-error" role="alert" hidden></p>
+          <div class="row-actions">
+            <button type="submit" class="btn btn-primary">저장하기</button>
+            <button type="button" class="btn btn-soft" id="myedit-cancel-btn">취소</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <!-- ============ 탭 3: 선생님(관리자) ============ -->
+    <section class="tab-panel" id="panel-teacher" aria-labelledby="nav-teacher" hidden>
+      <div class="card" id="teacher-login-card">
+        <h2 class="card-title"><span class="step-dot">3</span>선생님 화면</h2>
+        <p class="card-desc">관리자 비밀번호를 입력하면 우리 반 친구들의 얼굴과 이름을 볼 수 있어요.</p>
+        <form id="teacher-login-form" novalidate autocomplete="off">
+          <div class="field">
+            <label class="label" for="teacher-pin">관리자 비밀번호</label>
+            <input id="teacher-pin" class="input input-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="new-password">
+            <p class="pin-hint">초기 비밀번호: 1234 (로그인 후 변경 가능)</p>
+          </div>
+          <p class="form-error" id="teacher-login-error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-big btn-block">로그인</button>
+        </form>
+      </div>
+
+      <div id="teacher-app" hidden>
+        <div class="admin-topbar">
+          <div class="seg-control" role="tablist" aria-label="선생님 화면 메뉴">
+            <button type="button" class="seg-btn is-active" data-admin-view="faces" role="tab" aria-selected="true">얼굴·이름 보기</button>
+            <button type="button" class="seg-btn" data-admin-view="settings" role="tab" aria-selected="false">반 설정 관리</button>
+          </div>
+          <button type="button" class="btn btn-ghost btn-small" id="teacher-logout-btn">잠금</button>
+        </div>
+
+        <!-- 얼굴·이름 보기 -->
+        <div id="admin-view-faces">
+          <div class="card admin-toolbar">
+            <div class="class-filter" id="admin-class-filter" role="group" aria-label="반 필터"></div>
+            <div class="memorize-row">
+              <div class="memorize-text">
+                <div class="memorize-title">👀 이름 외우기 모드</div>
+                <div class="memorize-desc" id="memorize-desc">켜면 이름이 가려져요. 사진을 누르면 이름이 짜잔!</div>
+              </div>
+              <button type="button" class="switch" id="memorize-toggle" role="switch" aria-checked="false" aria-label="이름 외우기 모드"><span class="switch-thumb"></span></button>
+            </div>
+            <div class="student-count" id="student-count"></div>
+          </div>
+
+          <div class="student-grid" id="student-grid"></div>
+          <div class="empty-state" id="student-empty" hidden>
+            <div class="empty-emoji" aria-hidden="true">📸</div>
+            <p class="empty-text"></p>
+          </div>
+        </div>
+
+        <!-- 반 설정 관리 -->
+        <div id="admin-view-settings" hidden>
+          <div class="card">
+            <h3 class="section-title">➕ 반 추가</h3>
+            <form id="add-class-form" novalidate autocomplete="off">
+              <div class="inline-fields">
+                <div class="field field-grow">
+                  <label class="label" for="add-grade">학년</label>
+                  <select id="add-grade" class="input select">
+                    <option value="1">1학년</option>
+                    <option value="2">2학년</option>
+                    <option value="3">3학년</option>
+                    <option value="4">4학년</option>
+                    <option value="5" selected>5학년</option>
+                    <option value="6">6학년</option>
+                  </select>
+                </div>
+                <div class="field field-grow">
+                  <label class="label" for="add-class-no">반 번호</label>
+                  <input id="add-class-no" class="input" type="number" inputmode="numeric" min="1" max="30" placeholder="예) 7">
+                </div>
+              </div>
+              <p class="form-error" id="add-class-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary btn-block">반 추가하기</button>
+            </form>
+          </div>
+
+          <div class="card">
+            <h3 class="section-title">📋 반 목록</h3>
+            <p class="hint">학생이 등록된 반은 삭제할 수 없어요. 학생을 옮기거나 삭제한 뒤 다시 시도해 주세요.</p>
+            <ul class="class-manage-list" id="class-manage-list"></ul>
+          </div>
+
+          <div class="card">
+            <h3 class="section-title">🔐 관리자 비밀번호 변경</h3>
+            <form id="change-pin-form" novalidate autocomplete="off">
+              <div class="field">
+                <label class="label" for="change-pin-current">현재 비밀번호</label>
+                <input id="change-pin-current" class="input input-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="new-password">
+              </div>
+              <div class="field">
+                <label class="label" for="change-pin-new">새 비밀번호 (숫자 4~8자리)</label>
+                <input id="change-pin-new" class="input input-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="new-password">
+              </div>
+              <div class="field">
+                <label class="label" for="change-pin-confirm">새 비밀번호 한 번 더</label>
+                <input id="change-pin-confirm" class="input input-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="new-password">
+              </div>
+              <p class="form-error" id="change-pin-error" role="alert" hidden></p>
+              <button type="submit" class="btn btn-primary btn-block">비밀번호 바꾸기</button>
+            </form>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- 하단 탭 내비게이션 -->
+  <nav class="bottom-nav" aria-label="주요 메뉴">
+    <div class="bottom-nav-inner">
+      <button type="button" class="nav-btn is-active" id="nav-register" data-tab="register" aria-selected="true">
+        <span class="nav-icon" aria-hidden="true">📝</span>
+        <span class="nav-label">내 정보 등록</span>
+      </button>
+      <button type="button" class="nav-btn" id="nav-myinfo" data-tab="myinfo" aria-selected="false">
+        <span class="nav-icon" aria-hidden="true">🙋</span>
+        <span class="nav-label">내 정보 확인</span>
+      </button>
+      <button type="button" class="nav-btn" id="nav-teacher" data-tab="teacher" aria-selected="false">
+        <span class="nav-icon" aria-hidden="true">👩‍🏫</span>
+        <span class="nav-label">선생님</span>
+      </button>
+    </div>
+  </nav>
+
+  <!-- ============ 학생 상세 모달 ============ -->
+  <div class="modal-backdrop" id="detail-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="detail-name">
+      <button type="button" class="modal-close" data-close="#detail-modal" aria-label="닫기">✕</button>
+      <div class="detail-photo-box" id="detail-photo-box"></div>
+      <span class="class-badge" id="detail-class"></span>
+      <h2 class="detail-name" id="detail-name"></h2>
+      <dl class="info-list">
+        <div class="info-row"><dt>전화번호</dt><dd id="detail-phone"></dd></div>
+        <div class="info-row"><dt>주소</dt><dd id="detail-address"></dd></div>
+      </dl>
+      <div class="row-actions">
+        <button type="button" class="btn btn-primary" id="detail-edit-btn">✏️ 수정</button>
+        <button type="button" class="btn btn-danger-soft" id="detail-delete-btn">🗑 삭제</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ============ 학생 정보 수정 모달 (선생님) ============ -->
+  <div class="modal-backdrop" id="edit-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+      <button type="button" class="modal-close" data-close="#edit-modal" aria-label="닫기">✕</button>
+      <h2 class="modal-title" id="edit-modal-title">학생 정보 수정</h2>
+      <form id="edit-form" novalidate autocomplete="off">
+        <div class="field">
+          <span class="label">사진</span>
+          <div class="photo-picker">
+            <div class="photo-preview photo-preview-sm" id="edit-photo-preview"></div>
+            <div class="photo-picker-actions">
+              <button type="button" class="btn btn-soft" id="edit-photo-btn">📷 사진 바꾸기</button>
+              <button type="button" class="btn btn-ghost btn-small" id="edit-photo-remove" hidden>사진 지우기</button>
+              <input type="file" id="edit-photo-input" accept="image/*" hidden>
+            </div>
+          </div>
+        </div>
+        <div class="field">
+          <label class="label" for="edit-name">이름 <span class="req">*</span></label>
+          <input id="edit-name" class="input" type="text" maxlength="20">
+        </div>
+        <div class="field">
+          <label class="label" for="edit-class">반 <span class="req">*</span></label>
+          <select id="edit-class" class="input select"></select>
+        </div>
+        <div class="field">
+          <label class="label" for="edit-phone">전화번호 <span class="opt">(선택)</span></label>
+          <input id="edit-phone" class="input" type="tel" inputmode="tel" maxlength="20">
+        </div>
+        <div class="field">
+          <label class="label" for="edit-address">주소 <span class="opt">(선택)</span></label>
+          <input id="edit-address" class="input" type="text" maxlength="100">
+        </div>
+        <div class="field">
+          <label class="label" for="edit-pin">새 비밀번호 (바꿀 때만 입력)</label>
+          <input id="edit-pin" class="input input-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password">
+          <p class="hint">학생이 ‘내 정보 확인’에 쓰는 4자리 비밀번호예요. 비우면 그대로 유지돼요.</p>
+        </div>
+        <p class="form-error" id="edit-error" role="alert" hidden></p>
+        <div class="row-actions">
+          <button type="submit" class="btn btn-primary">저장하기</button>
+          <button type="button" class="btn btn-soft" data-close="#edit-modal">취소</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ 확인 대화상자 ============ -->
+  <div class="modal-backdrop" id="confirm-modal" hidden>
+    <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <h2 class="modal-title" id="confirm-title"></h2>
+      <p class="confirm-message" id="confirm-message"></p>
+      <div class="row-actions">
+        <button type="button" class="btn btn-soft" id="confirm-cancel">취소</button>
+        <button type="button" class="btn btn-danger" id="confirm-ok">확인</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
