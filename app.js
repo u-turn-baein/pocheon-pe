@@ -2940,17 +2940,26 @@
     var table = $('#student-tt-table');
     table.textContent = '';
 
+    // v14: 가로 = 교시 | 월 | 화 | 수 | 목 | 금, 세로 = 1교시 ~ N교시
     var thead = document.createElement('thead');
     var headRow = document.createElement('tr');
     var corner = document.createElement('th');
     corner.className = 'tt-corner';
-    corner.textContent = '요일';
+    corner.textContent = '교시';
     headRow.appendChild(corner);
-    for (var p = 0; p < data.periodCount; p++) {
+    DAYS.forEach(function (d) {
+      var isToday = t.isSchoolDay && t.day.key === d.key;
       var th = document.createElement('th');
-      th.textContent = (p + 1) + '교시';
+      th.className = 'tt-day' + (isToday ? ' is-today' : '');
+      th.textContent = d.short;
+      if (isToday) {
+        var mark = document.createElement('span');
+        mark.className = 'today-mark';
+        mark.textContent = '오늘';
+        th.appendChild(mark);
+      }
       headRow.appendChild(th);
-    }
+    });
     thead.appendChild(headRow);
     table.appendChild(thead);
 
@@ -2959,36 +2968,39 @@
     summary.textContent = '';
     var anyPeriod = false;
 
+    for (var p = 0; p < data.periodCount; p++) {
+      var tr = document.createElement('tr');
+      var periodTh = document.createElement('th');
+      periodTh.className = 'tt-period';
+      periodTh.textContent = (p + 1) + '교시';
+      tr.appendChild(periodTh);
+
+      DAYS.forEach(function (d) {
+        var arr = data.timetable[d.key] || [];
+        var isToday = t.isSchoolDay && t.day.key === d.key;
+        var on = arr[p] === cls.id;
+        var td = document.createElement('td');
+        var tdClass = [];
+        if (on) {
+          tdClass.push('tt-on');
+          td.textContent = '🏃';
+        }
+        if (isToday) tdClass.push('is-today');
+        if (tdClass.length) td.className = tdClass.join(' ');
+        td.setAttribute('aria-label', d.label + ' ' + (p + 1) + '교시 ' + (on ? '체육' : '수업 없음'));
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
+    table.appendChild(tbody);
+
     DAYS.forEach(function (d) {
       var arr = data.timetable[d.key] || [];
       var isToday = t.isSchoolDay && t.day.key === d.key;
-      var tr = document.createElement('tr');
-      if (isToday) tr.className = 'is-today';
-      var dayTh = document.createElement('th');
-      dayTh.className = 'tt-day';
-      dayTh.textContent = d.short;
-      if (isToday) {
-        var mark = document.createElement('span');
-        mark.className = 'today-mark';
-        mark.textContent = '오늘';
-        dayTh.appendChild(mark);
-      }
-      tr.appendChild(dayTh);
-
       var has = [];
       for (var p2 = 0; p2 < data.periodCount; p2++) {
-        var on = arr[p2] === cls.id;
-        if (on) has.push((p2 + 1) + '교시');
-        var td = document.createElement('td');
-        if (on) {
-          td.className = 'tt-on';
-          td.textContent = '🏃';
-        }
-        td.setAttribute('aria-label', d.label + ' ' + (p2 + 1) + '교시 ' + (on ? '체육' : '수업 없음'));
-        tr.appendChild(td);
+        if (arr[p2] === cls.id) has.push((p2 + 1) + '교시');
       }
-      tbody.appendChild(tr);
-
       if (has.length) {
         anyPeriod = true;
         var sups = [];
@@ -3003,7 +3015,6 @@
         summary.appendChild(li);
       }
     });
-    table.appendChild(tbody);
 
     if (!anyPeriod) {
       var emptyLi = document.createElement('li');
@@ -3038,66 +3049,70 @@
     var data = yd(adminYear);
     var t = todayInfo();
 
+    // v14: 가로 = 교시 | 월 | 화 | 수 | 목 | 금, 세로 = 1교시 ~ N교시
     var thead = document.createElement('thead');
     var hr = document.createElement('tr');
     var corner = document.createElement('th');
     corner.className = 'tt-corner';
-    corner.textContent = '요일';
+    corner.textContent = '교시';
     hr.appendChild(corner);
-    for (var hp = 0; hp < data.periodCount; hp++) {
-      var hth = document.createElement('th');
-      hth.textContent = (hp + 1) + '교시';
-      hr.appendChild(hth);
-    }
-    thead.appendChild(hr);
-    table.appendChild(thead);
-
-    var tbody = document.createElement('tbody');
     DAYS.forEach(function (d) {
       var isToday = t.isSchoolDay && t.day.key === d.key;
-      var tr = document.createElement('tr');
-      if (isToday) tr.className = 'is-today';
-      var dayTh = document.createElement('th');
-      dayTh.className = 'tt-day';
-      dayTh.textContent = d.short;
+      var hth = document.createElement('th');
+      hth.className = 'tt-day' + (isToday ? ' is-today' : '');
+      hth.textContent = d.short;
       if (isToday) {
         var mark = document.createElement('span');
         mark.className = 'today-mark';
         mark.textContent = '오늘';
-        dayTh.appendChild(mark);
+        hth.appendChild(mark);
       }
-      tr.appendChild(dayTh);
-
-      var arr = data.timetable[d.key] || [];
-      for (var periodIdx = 0; periodIdx < data.periodCount; periodIdx++) {
-        (function (dayKey, dayInfo, pIdx) {
-          var classId = arr[pIdx] || '';
-          var c = classId ? findClass(adminYear, classId) : null;
-          var td = document.createElement('td');
-          var btn = document.createElement('button');
-          btn.type = 'button';
-          var supply = slotSupply(dayKey, pIdx, adminYear);
-          btn.className = 'tt-cell-btn' + (c ? ' has-class' : '');
-          btn.dataset.day = dayKey;
-          btn.dataset.period = String(pIdx);
-          var mainSpan = document.createElement('span');
-          mainSpan.className = 'tt-cell-main';
-          mainSpan.textContent = c ? shortClassLabel(c) : '–';
-          btn.appendChild(mainSpan);
-          if (c && supply) {
-            var noteSpan = document.createElement('span');
-            noteSpan.className = 'tt-cell-note';
-            noteSpan.textContent = '🎒';
-            btn.appendChild(noteSpan);
-          }
-          btn.setAttribute('aria-label', adminYear + '년 ' + dayInfo.label + ' ' + (pIdx + 1) + '교시 ' + (c ? classLabel(c) + (supply ? ' 준비물 ' + supply : '') : '수업 없음') + ' — 눌러서 바꾸기');
-          btn.addEventListener('click', function () { openTtPicker(dayKey, pIdx); });
-          td.appendChild(btn);
-          tr.appendChild(td);
-        })(d.key, d, periodIdx);
-      }
-      tbody.appendChild(tr);
+      hr.appendChild(hth);
     });
+    thead.appendChild(hr);
+    table.appendChild(thead);
+
+    var tbody = document.createElement('tbody');
+    for (var periodIdx = 0; periodIdx < data.periodCount; periodIdx++) {
+      var tr = document.createElement('tr');
+      var periodTh = document.createElement('th');
+      periodTh.className = 'tt-period';
+      periodTh.textContent = (periodIdx + 1) + '교시';
+      tr.appendChild(periodTh);
+
+      DAYS.forEach(function (d) {
+        var dayKey = d.key;
+        var dayInfo = d;
+        var pIdx = periodIdx;
+        var arr = data.timetable[dayKey] || [];
+        var isToday = t.isSchoolDay && t.day.key === dayKey;
+        var classId = arr[pIdx] || '';
+        var c = classId ? findClass(adminYear, classId) : null;
+        var td = document.createElement('td');
+        if (isToday) td.className = 'is-today';
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        var supply = slotSupply(dayKey, pIdx, adminYear);
+        btn.className = 'tt-cell-btn' + (c ? ' has-class' : '') + (isToday ? ' is-today' : '');
+        btn.dataset.day = dayKey;
+        btn.dataset.period = String(pIdx);
+        var mainSpan = document.createElement('span');
+        mainSpan.className = 'tt-cell-main';
+        mainSpan.textContent = c ? shortClassLabel(c) : '–';
+        btn.appendChild(mainSpan);
+        if (c && supply) {
+          var noteSpan = document.createElement('span');
+          noteSpan.className = 'tt-cell-note';
+          noteSpan.textContent = '🎒';
+          btn.appendChild(noteSpan);
+        }
+        btn.setAttribute('aria-label', adminYear + '년 ' + dayInfo.label + ' ' + (pIdx + 1) + '교시 ' + (c ? classLabel(c) + (supply ? ' 준비물 ' + supply : '') : '수업 없음') + ' — 눌러서 바꾸기');
+        btn.addEventListener('click', function () { openTtPicker(dayKey, pIdx); });
+        td.appendChild(btn);
+        tr.appendChild(td);
+      });
+      tbody.appendChild(tr);
+    }
     table.appendChild(tbody);
 
     var addBtn = $('#tt-add-period');

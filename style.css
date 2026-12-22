@@ -906,6 +906,12 @@ main {
 
 .tt-cell-btn:active { transform: scale(0.94); }
 
+/* 오늘 요일 열 강조 (열 머리 .is-today + 그 열 칸) */
+.tt-cell-btn.is-today {
+  border-color: #f3d36b;
+  background: #fffcf0;
+}
+
 .tt-cell-btn.has-class {
   background: var(--mint-soft);
   border-color: #8fdcc0;
@@ -929,20 +935,19 @@ main {
 
 .tt-period-actions .btn { flex: 1 1 auto; }
 
-/* 좁은 폰(320~400px)에서 6교시 + 요일 열이 한 화면에 들어오도록 압축 */
+/* 좁은 폰(320~400px)에서 요일 5열 + 교시 열이 한 화면에 들어오도록 압축 */
 @media (max-width: 400px) {
   .tt-table { border-spacing: 3px; }
   .tt-table thead th { padding: 3px 0; font-size: 11.5px; }
-  .tt-table .tt-corner { width: 34px; font-size: 11px; }
-  .tt-table .tt-day { width: 34px; font-size: 13px; }
+  .tt-table .tt-corner, .tt-table .tt-period { width: 36px; font-size: 10.5px; }
+  .tt-table thead .tt-day { width: auto; font-size: 13px; }
   .tt-cell-btn { min-height: 44px; padding: 1px; border-radius: 10px; font-size: 11.5px; }
   .tt-readonly td { height: 40px; font-size: 14px; border-radius: 10px; }
   .tt-table .tt-day .today-mark { padding: 0 3px; font-size: 8.5px; }
 }
 
-/* 두 시간표 공통: 행 머리(요일) — 가로=교시, 세로=요일 */
+/* v14 두 시간표 공통: 가로=교시 | 월~금, 세로=1~N교시 */
 .tt-table .tt-day {
-  width: 42px;
   font-size: 14px;
   font-weight: 900;
   color: var(--ink-soft);
@@ -950,7 +955,7 @@ main {
   line-height: 1.15;
 }
 
-.tt-table tr.is-today .tt-day { color: var(--mint-deep); }
+.tt-table .tt-day.is-today { color: var(--mint-deep); }
 
 .tt-table .tt-day .today-mark {
   display: block;
@@ -961,12 +966,22 @@ main {
   line-height: 1.45;
 }
 
+.tt-table .tt-period {
+  text-align: center;
+  line-height: 1.15;
+}
+
 .tt-readonly td {
   height: 42px;
   border-radius: 12px;
   border: 1.5px solid var(--line);
   background: #f6fbf9;
   font-size: 15px;
+}
+
+.tt-readonly td.is-today {
+  border-color: #f3d36b;
+  background: #fffcf0;
 }
 
 .tt-readonly td.tt-on {
@@ -1382,7 +1397,7 @@ main {
   .seg-btn { font-size: 15px; padding: 0 8px; }
   .tt-cell-btn { font-size: 14px; }
   .tt-table .tt-corner, .tt-table .tt-period { width: 52px; font-size: 13.5px; }
-  .tt-table .tt-day { width: 52px; font-size: 15px; }
+  .tt-table .tt-day { font-size: 15px; }
 }
 
 /* =========================================================
