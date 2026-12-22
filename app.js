@@ -1626,7 +1626,7 @@
       head.appendChild(av);
     } else {
       var img = document.createElement('img');
-      img.src = 'teacher.jpg?v=4';
+      img.src = 'teacher.jpg?v=18';
       img.alt = '박대인 선생님';
       img.className = 'suggest-reply-avatar';
       head.appendChild(img);
