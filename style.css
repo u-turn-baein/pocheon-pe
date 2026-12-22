@@ -1750,6 +1750,115 @@ main {
   white-space: pre-wrap;
 }
 
+/* =========================================================
+   v15: 담임 선생님(우리 반 전용 관리자)
+   ========================================================= */
+.login-role-seg { margin: 4px 0 16px; }
+.login-role-seg .seg-btn {
+  white-space: normal;
+  padding: 4px 3px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+
+.role-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  margin-bottom: 12px;
+  padding: 11px 14px;
+  border-radius: 16px;
+  border: 1.5px solid #b7ebd5;
+  background: linear-gradient(135deg, #f0fdf7, #e1f9ef);
+  color: var(--mint-deep);
+  font-weight: 800;
+}
+.role-banner.is-homeroom {
+  border-color: #f3d36b;
+  background: linear-gradient(135deg, #fffbea, #fef3c7);
+  color: #8a6200;
+}
+.role-banner-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--mint-strong);
+  color: #fff;
+  font-size: 12.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.role-banner.is-homeroom .role-banner-badge { background: #c58a00; }
+.role-banner-sub { font-size: 12.5px; font-weight: 800; line-height: 1.35; }
+
+.homeroom-only-note {
+  display: inline-block;
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ink-soft);
+  vertical-align: middle;
+}
+
+.homeroom-manage-list {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.homeroom-item {
+  padding: 12px 13px;
+  border: 1.5px solid var(--line);
+  border-radius: 16px;
+  background: #fbfefd;
+}
+.homeroom-item.is-set { border-color: #b7ebd5; background: #f4fdf9; }
+.homeroom-item-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.homeroom-status {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.homeroom-status.is-set { background: #dcfce7; color: #166534; }
+.homeroom-status.is-unset { background: #eef2f5; color: #62788a; }
+.homeroom-field { margin-top: 8px; }
+.homeroom-field .label { font-size: 12.5px; }
+.homeroom-field .input { min-height: 42px; padding: 7px 11px; font-size: 14.5px; }
+.homeroom-item-actions { margin-top: 10px; }
+.homeroom-item-actions .btn { flex: 1 1 0; }
+
+.tt-cell-btn.is-locked {
+  background: #f1f4f6 !important;
+  border-color: #d9e1e6 !important;
+  color: #8597a5 !important;
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+.tt-cell-btn.is-mine {
+  border-color: #f3c94a;
+  box-shadow: inset 0 0 0 1.5px #facc15;
+}
+
+.suggest-reply-avatar-hr {
+  display: inline-grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fde68a 0%, #facc15 100%);
+  color: #6b4a00;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: -0.02em;
+  border: 1.5px solid #fff;
+  box-shadow: 0 2px 6px rgba(22, 50, 76, 0.18);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

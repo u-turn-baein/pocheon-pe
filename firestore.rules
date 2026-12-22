@@ -19,17 +19,19 @@ service cloud.firestore {
     }
 
     match /years/{year} {
-      // 학년도 문서: 반 목록 · 교시 수 · 시간표 · 준비물
+      // 학년도 문서: 반 목록 · 교시 수 · 시간표 · 준비물 · 반별 담임 계정(homeroomPins, v15)
       allow read: if true;
       allow write: if year.matches('^[0-9]{4}$')
-        && request.resource.data.keys().hasOnly(['classes', 'periodCount', 'timetable', 'supplies', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['classes', 'periodCount', 'timetable', 'supplies', 'homeroomPins', 'updatedAt'])
         && request.resource.data.classes is list
         && request.resource.data.classes.size() <= 100
         && request.resource.data.periodCount is int
         && request.resource.data.periodCount >= 1
         && request.resource.data.periodCount <= 10
         && request.resource.data.timetable is map
-        && request.resource.data.supplies is map;
+        && request.resource.data.supplies is map
+        && (!('homeroomPins' in request.resource.data)
+            || (request.resource.data.homeroomPins is map && request.resource.data.homeroomPins.size() <= 100));
 
       // 학생 정보 (사진 400px JPEG, 비밀번호는 평문 대신 해시로 저장)
       match /students/{sid} {
@@ -65,7 +67,7 @@ service cloud.firestore {
         allow delete: if year.matches('^[0-9]{4}$');
         allow write: if year.matches('^[0-9]{4}$')
           && gid.size() <= 40
-          && request.resource.data.keys().hasOnly(['id', 'year', 'studentId', 'classId', 'className', 'name', 'category', 'message', 'read', 'reply', 'repliedAt', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['id', 'year', 'studentId', 'classId', 'className', 'name', 'category', 'message', 'read', 'reply', 'replyBy', 'replyRole', 'repliedAt', 'createdAt'])
           && request.resource.data.message is string
           && request.resource.data.message.size() > 0
           && request.resource.data.message.size() <= 500
@@ -80,6 +82,8 @@ service cloud.firestore {
           && request.resource.data.read is bool
           && request.resource.data.reply is string
           && request.resource.data.reply.size() <= 1000
+          && (!('replyBy' in request.resource.data) || (request.resource.data.replyBy is string && request.resource.data.replyBy.size() <= 60))
+          && (!('replyRole' in request.resource.data) || (request.resource.data.replyRole is string && request.resource.data.replyRole.size() <= 10))
           && request.resource.data.createdAt is number;
       }
 
@@ -89,7 +93,7 @@ service cloud.firestore {
         allow delete: if year.matches('^[0-9]{4}$');
         allow write: if year.matches('^[0-9]{4}$')
           && uid.size() <= 40
-          && request.resource.data.keys().hasOnly(['id', 'year', 'studentId', 'classId', 'className', 'name', 'photo', 'caption', 'reply', 'repliedAt', 'createdAt'])
+          && request.resource.data.keys().hasOnly(['id', 'year', 'studentId', 'classId', 'className', 'name', 'photo', 'caption', 'reply', 'replyBy', 'replyRole', 'repliedAt', 'createdAt'])
           && request.resource.data.photo is string
           && request.resource.data.photo.size() > 0
           && request.resource.data.photo.size() <= 300000
@@ -97,6 +101,8 @@ service cloud.firestore {
           && request.resource.data.caption.size() <= 120
           && request.resource.data.reply is string
           && request.resource.data.reply.size() <= 1000
+          && (!('replyBy' in request.resource.data) || (request.resource.data.replyBy is string && request.resource.data.replyBy.size() <= 60))
+          && (!('replyRole' in request.resource.data) || (request.resource.data.replyRole is string && request.resource.data.replyRole.size() <= 10))
           && request.resource.data.name is string
           && request.resource.data.name.size() <= 30
           && request.resource.data.className is string

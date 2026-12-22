@@ -11,16 +11,16 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="씽씽체육">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=14">
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=14">
-  <link rel="manifest" href="manifest.json?v=14">
-  <link rel="stylesheet" href="style.css?v=14">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=15">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=15">
+  <link rel="manifest" href="manifest.json?v=15">
+  <link rel="stylesheet" href="style.css?v=15">
 </head>
 <body>
 
   <header class="app-header">
     <div class="header-inner">
-      <img src="school-logo.png?v=14" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
+      <img src="school-logo.png?v=15" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
       <div class="app-title-wrap">
         <h1 class="app-title">포천초 씽씽체육</h1>
         <p class="app-subtitle">신나는 체육 시간, 우리 반 친구들!</p>
@@ -275,32 +275,55 @@
       </div>
     </section>
 
-    <!-- ============ 탭 4: 박대인 선생님(관리자) ============ -->
+    <!-- ============ 탭 4: 선생님(총괄 박대인 선생님 · 담임 선생님) ============ -->
     <section class="tab-panel" id="panel-teacher" aria-labelledby="nav-teacher" hidden>
       <div class="card" id="teacher-login-card">
-        <h2 class="card-title"><span class="step-dot">3</span>박대인 선생님 화면</h2>
-        <p class="card-desc">관리자 비밀번호를 입력하면 우리 반 친구들의 얼굴과 이름을 볼 수 있어요.</p>
+        <h2 class="card-title"><span class="step-dot">3</span>선생님 화면</h2>
+        <p class="card-desc">총괄(박대인 선생님)은 전체를, 담임 선생님은 <b>우리 반만</b> 보고 관리할 수 있어요.</p>
+        <div class="seg-control login-role-seg" role="tablist" aria-label="선생님 역할 선택">
+          <button type="button" class="seg-btn login-role-btn is-active" id="login-role-admin" data-login-role="admin" role="tab" aria-selected="true">총괄 (박대인 선생님)</button>
+          <button type="button" class="seg-btn login-role-btn" id="login-role-homeroom" data-login-role="homeroom" role="tab" aria-selected="false">담임 선생님</button>
+        </div>
         <form id="teacher-login-form" novalidate autocomplete="off">
           <div class="field">
-            <label class="label" for="teacher-pin">관리자 비밀번호</label>
+            <label class="label" for="teacher-pin">총괄 관리자 비밀번호</label>
             <input id="teacher-pin" class="input input-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="new-password">
             <p class="pin-hint">초기 비밀번호: 1234 (로그인 후 변경 가능)</p>
           </div>
           <p class="form-error" id="teacher-login-error" role="alert" hidden></p>
-          <button type="submit" class="btn btn-primary btn-big btn-block">로그인</button>
+          <button type="submit" class="btn btn-primary btn-big btn-block">총괄로 로그인</button>
+        </form>
+
+        <form id="homeroom-login-form" novalidate autocomplete="off" hidden>
+          <div class="field">
+            <label class="label" for="homeroom-class-select">우리 반</label>
+            <select id="homeroom-class-select" class="input select"></select>
+            <p class="pin-hint" id="homeroom-year-note">담임 선생님은 우리 반만 보고 관리해요.</p>
+          </div>
+          <div class="field">
+            <label class="label" for="homeroom-pin">담임 비밀번호</label>
+            <input id="homeroom-pin" class="input input-pin" type="password" inputmode="numeric" maxlength="8" placeholder="••••" autocomplete="new-password">
+            <p class="pin-hint">박대인 선생님(총괄)께 받은 우리 반 담임 비밀번호를 입력해 주세요.</p>
+          </div>
+          <p class="form-error" id="homeroom-login-error" role="alert" hidden></p>
+          <button type="submit" class="btn btn-primary btn-big btn-block">담임으로 로그인</button>
         </form>
       </div>
 
       <div id="teacher-app" hidden>
+        <div class="role-banner" id="teacher-role-banner" hidden>
+          <span class="role-banner-badge" id="teacher-role-badge"></span>
+          <span class="role-banner-sub" id="teacher-role-sub"></span>
+        </div>
         <div class="admin-topbar">
-          <div class="seg-control" role="tablist" aria-label="박대인 선생님 화면 메뉴">
+          <div class="seg-control" role="tablist" aria-label="선생님 화면 메뉴">
             <button type="button" class="seg-btn is-active" data-admin-view="faces" role="tab" aria-selected="true">얼굴·이름</button>
             <button type="button" class="seg-btn" data-admin-view="timetable" role="tab" aria-selected="false">체육 시간표</button>
             <button type="button" class="seg-btn" data-admin-view="suggest" role="tab" aria-selected="false">건의사항<span class="seg-count" id="admin-suggest-count" hidden></span></button>
             <button type="button" class="seg-btn" data-admin-view="updates" role="tab" aria-selected="false">근황 소식<span class="seg-count" id="admin-update-count" hidden></span></button>
             <button type="button" class="seg-btn" data-admin-view="settings" role="tab" aria-selected="false">반 설정</button>
           </div>
-          <button type="button" class="btn btn-ghost btn-small" id="teacher-logout-btn" aria-label="박대인 선생님 로그아웃">로그아웃</button>
+          <button type="button" class="btn btn-ghost btn-small" id="teacher-logout-btn" aria-label="선생님 로그아웃">로그아웃</button>
         </div>
 
         <!-- 학년도별 보기 (관리자 최상단) -->
@@ -346,7 +369,7 @@
         <div id="admin-view-timetable" hidden>
           <div class="card">
             <h3 class="section-title" id="admin-tt-title">🗓️ 주간 체육 시간표 편집</h3>
-            <p class="hint">칸을 누르고 체육 수업이 있는 반을 고르면 바로 저장돼요. 빈칸은 ‘수업 없음’이에요.</p>
+            <p class="hint" id="admin-tt-hint">칸을 누르고 체육 수업이 있는 반을 고르면 바로 저장돼요. 빈칸은 ‘수업 없음’이에요.</p>
             <div class="tt-scroll"><table class="tt-table tt-edit" id="admin-tt-table"></table></div>
             <div class="tt-period-actions">
               <button type="button" class="btn btn-soft btn-small" id="tt-add-period">＋ 교시 추가</button>
@@ -415,6 +438,12 @@
             <ul class="class-manage-list" id="class-manage-list"></ul>
           </div>
 
+          <div class="card" id="homeroom-admin-card">
+            <h3 class="section-title">👩‍🏫 담임 선생님 계정 관리 <span class="section-sub" id="homeroom-admin-year-note"></span></h3>
+            <p class="hint">각 반 담임 선생님이 우리 반만 보고 관리할 때 쓰는 비밀번호예요. 비밀번호는 해시로만 저장되고, 성함(선택)은 선생님 답변에 표시돼요.</p>
+            <ul class="homeroom-manage-list" id="homeroom-manage-list"></ul>
+          </div>
+
           <div class="card">
             <h3 class="section-title">🔐 관리자 비밀번호 변경</h3>
             <form id="change-pin-form" novalidate autocomplete="off">
@@ -455,8 +484,8 @@
         <span class="nav-label">체육 시간표</span>
       </button>
       <button type="button" class="nav-btn" id="nav-teacher" data-tab="teacher" aria-selected="false">
-        <img class="nav-icon-teacher" src="icon-192.png?v=14" alt="" width="25" height="25" aria-hidden="true" decoding="async">
-        <span class="nav-label">박대인 선생님</span>
+        <img class="nav-icon-teacher" src="icon-192.png?v=15" alt="" width="25" height="25" aria-hidden="true" decoding="async">
+        <span class="nav-label">선생님</span>
       </button>
     </div>
   </nav>
@@ -504,6 +533,7 @@
         <div class="field">
           <label class="label" for="edit-class">반 <span class="req">*</span></label>
           <select id="edit-class" class="input select"></select>
+          <p class="hint" id="edit-class-lock-note" hidden>담임 선생님은 우리 반 학생만 수정할 수 있어서 반은 바꿀 수 없어요.</p>
         </div>
         <div class="field">
           <label class="label" for="edit-phone">전화번호 <span class="opt">(선택)</span></label>
@@ -638,6 +668,6 @@
 
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="app.js?v=14"></script>
+  <script src="app.js?v=15"></script>
 </body>
 </html>
