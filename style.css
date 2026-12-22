@@ -1310,7 +1310,37 @@ main {
 }
 
 .nav-btn:active { transform: scale(0.96); }
-.nav-icon { font-size: 21px; line-height: 1; }
+.nav-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 25px;
+  height: 25px;
+  font-size: 21px;
+  line-height: 1;
+}
+/* v12: '박대인 선생님' 탭 아이콘 — 이모지 대신 선생님 얼굴 미니 원형 사진 */
+.nav-icon-teacher {
+  display: block;
+  width: 25px;
+  height: 25px;
+  border-radius: 50%;
+  object-fit: cover;
+  object-position: center;
+  border: 1.5px solid rgba(23, 181, 127, 0.55);
+  background: #e8f7f0;
+  box-shadow: 0 1px 3px rgba(22, 50, 76, 0.22);
+  box-sizing: border-box;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.nav-btn.is-active .nav-icon-teacher {
+  border-color: #ffffff;
+  box-shadow: 0 0 0 1.5px rgba(255, 255, 255, 0.45), 0 2px 6px rgba(6, 80, 56, 0.35);
+}
+@media (prefers-color-scheme: dark) {
+  .nav-icon-teacher { border-color: rgba(255, 255, 255, 0.85); }
+  .nav-btn.is-active .nav-icon-teacher { border-color: #ffffff; }
+}
 .nav-label { white-space: nowrap; max-width: 100%; }
 
 .nav-btn.is-active {
