@@ -1751,15 +1751,96 @@ main {
 }
 
 /* =========================================================
-   v15: 담임 선생님(우리 반 전용 관리자)
+   v15–v16: 담임 선생님(우리 반 전용 관리자)
    ========================================================= */
-.login-role-seg { margin: 4px 0 16px; }
-.login-role-seg .seg-btn {
-  white-space: normal;
-  padding: 4px 3px;
-  font-size: 12px;
-  line-height: 1.25;
+/* v16: 반 버튼 → 담임 비밀번호 로그인 */
+.hr-login-section { margin-top: 4px; }
+.hr-login-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
 }
+.hr-login-head .section-title { margin: 0; }
+.hr-login-year {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: #eef7f2;
+  color: var(--mint-deep);
+  font-size: 12px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+.hr-login-hint { margin: 4px 0 8px; }
+.hr-class-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.hr-class-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  padding: 9px 6px;
+  border-radius: 16px;
+  cursor: pointer;
+  font-family: inherit;
+  transition: transform 0.08s, opacity 0.15s;
+}
+.hr-class-btn:active { transform: scale(0.97); }
+.hr-class-btn.is-unset { opacity: 0.7; }
+.hr-class-btn-label {
+  font-size: 15.5px;
+  font-weight: 900;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.hr-class-btn-status { font-size: 11px; font-weight: 800; line-height: 1.25; }
+.hr-class-btn-status.is-set { color: #166534; }
+.hr-class-btn-status.is-unset { color: #6b7c8c; }
+.hr-unset-note {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1.5px solid #f3d36b;
+  background: #fffbea;
+  color: #8a6200;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.45;
+}
+.admin-login-section {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1.5px dashed var(--line);
+}
+#teacher-login-card .card-desc { margin-bottom: 10px; font-size: 14px; }
+#teacher-login-card .admin-login-section .section-title { margin: 0 0 8px; }
+
+.hr-login-modal { text-align: center; }
+.hr-login-badge {
+  width: 54px;
+  height: 54px;
+  margin: 2px auto 8px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #fffbeb 0%, #fef08a 100%);
+  border: 2px solid #eab308;
+  font-size: 27px;
+  line-height: 1;
+}
+.hr-login-modal .modal-title { margin: 0; }
+.hr-login-modal .card-desc { margin: 6px 0 12px; }
+.hr-login-modal .field { text-align: left; }
+.hr-login-modal .input-pin { max-width: 100%; width: 100%; }
+.hr-login-modal .row-actions .btn { flex: 1 1 0; }
 
 .role-banner {
   display: flex;

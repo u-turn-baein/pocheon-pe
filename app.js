@@ -1,5 +1,5 @@
 /* =========================================================
-   포천 씽씽체육 — app.js (v15: 담임 선생님 우리 반 전용 관리자)
+   포천 씽씽체육 — app.js (v16: 반 버튼 → 담임 비밀번호 로그인 · 담임 선생님 우리 반 전용 관리자)
    - Google Firebase Cloud Firestore(무료 Spark)에 저장해 기기끼리 실시간 동기화
    - 브라우저 localStorage는 빠른 화면·오프라인 캐시로 함께 사용
    ========================================================= */
@@ -894,7 +894,8 @@
 
   var adminLoggedIn = false;
   var homeroomSession = null;        // v15: 담임 선생님 로그인 { year, classId, pinHash }
-  var teacherLoginRole = 'admin';    // 로그인 카드에서 고른 역할: 'admin' | 'homeroom'
+  var hrLoginClassId = null;         // v16: 담임 로그인 모달에서 고른 반 id
+  var hrLoginYearVal = null;         // v16: 담임 로그인 모달을 연 학년도
   var adminView = 'faces';
   var adminFilter = 'all';
   var memorizeMode = false;
@@ -2011,43 +2012,82 @@
     toast(existed ? y + '년 학년도로 이동했어요.' : y + '년 학년도를 추가했어요! 🎉');
   }
 
-  /* ---------- 로그인 카드: 총괄 / 담임 선생님 역할 전환 ---------- */
-  function setTeacherLoginRole(role) {
-    teacherLoginRole = (role === 'homeroom') ? 'homeroom' : 'admin';
-    $$('.login-role-btn').forEach(function (b) {
-      var on = b.dataset.loginRole === teacherLoginRole;
-      b.classList.toggle('is-active', on);
-      b.setAttribute('aria-selected', on ? 'true' : 'false');
-    });
-    $('#teacher-login-form').hidden = teacherLoginRole !== 'admin';
-    $('#homeroom-login-form').hidden = teacherLoginRole !== 'homeroom';
-    hideError($('#teacher-login-error'));
-    hideError($('#homeroom-login-error'));
-    if (teacherLoginRole === 'homeroom') paintHomeroomClassSelect();
-  }
-
-  function paintHomeroomClassSelect() {
-    var sel = $('#homeroom-class-select');
-    if (!sel) return;
+  /* ---------- v16 로그인 카드: 반 버튼 → 암호 입력 → 우리 반 입장 ---------- */
+  /* 담임 선생님은 기본 학년도(올해)의 반 버튼을 누르고 그 반 비밀번호를 입력해 입장한다. */
+  function paintHomeroomClassButtons() {
+    var grid = $('#hr-class-grid');
+    if (!grid) return;
+    var unsetNote = $('#hr-unset-note');
+    if (unsetNote) { unsetNote.hidden = true; unsetNote.textContent = ''; }
     var year = activeStudentYear();
-    var cur = sel.value;
-    sel.textContent = '';
+    var note = $('#hr-login-year-note');
+    if (note) note.textContent = year + '년 학년도';
+    grid.textContent = '';
     var classes = sortedClasses(year);
     if (!classes.length) {
-      var o = document.createElement('option');
-      o.value = '';
-      o.textContent = '등록된 반이 없어요';
-      sel.appendChild(o);
+      var empty = document.createElement('p');
+      empty.className = 'hint hr-class-empty';
+      empty.textContent = '등록된 반이 없어요.';
+      grid.appendChild(empty);
+      return;
     }
     classes.forEach(function (c) {
-      var opt = document.createElement('option');
-      opt.value = c.id;
-      opt.textContent = classLabel(c);
-      sel.appendChild(opt);
+      var rec = homeroomRecord(year, c.id);
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'picker-item hr-class-btn ' + (rec ? 'is-set' : 'is-unset');
+      btn.dataset.classId = c.id;
+      btn.setAttribute('aria-label', classLabel(c) + ' 담임 로그인 — ' + (rec ? '비밀번호 설정됨' : '비밀번호 미설정'));
+
+      var label = document.createElement('span');
+      label.className = 'hr-class-btn-label';
+      label.textContent = classLabel(c);
+      btn.appendChild(label);
+
+      var status = document.createElement('span');
+      status.className = 'hr-class-btn-status ' + (rec ? 'is-set' : 'is-unset');
+      status.textContent = rec ? '🔒 비밀번호 설정됨' : '비밀번호 미설정';
+      btn.appendChild(status);
+
+      btn.addEventListener('click', function () { onHomeroomClassButton(c.id); });
+      grid.appendChild(btn);
     });
-    if (cur && findClass(year, cur)) sel.value = cur;
-    var note = $('#homeroom-year-note');
-    if (note) note.textContent = year + '년 학년도 기준이에요. 담임 선생님은 우리 반만 보고 관리해요.';
+  }
+
+  /* 반 버튼을 눌렀을 때: 미설정 반은 친절 안내, 설정된 반은 암호 입력 모달 */
+  function onHomeroomClassButton(classId) {
+    var year = activeStudentYear();
+    var c = findClass(year, classId);
+    if (!c) return;
+    var rec = homeroomRecord(year, classId);
+    var unsetNote = $('#hr-unset-note');
+    if (!rec) {
+      if (unsetNote) {
+        unsetNote.textContent = classLabel(c) + '은 아직 담임 선생님 비밀번호가 설정되지 않았어요. 박대인 선생님(총괄)께 요청해 주세요.';
+        unsetNote.hidden = false;
+      }
+      return;
+    }
+    if (unsetNote) unsetNote.hidden = true;
+    openHomeroomLoginModal(year, classId);
+  }
+
+  function openHomeroomLoginModal(year, classId) {
+    hrLoginYearVal = year;
+    hrLoginClassId = classId;
+    var nm = homeroomTeacherName(year, classId);
+    $('#hr-login-title').textContent = classLabelById(year, classId) + ' 담임 로그인';
+    var sub = $('#hr-login-sub');
+    if (sub) sub.textContent = nm
+      ? (nm + ' 선생님 · 우리 반 학생만 보고 관리할 수 있어요.')
+      : '우리 반 학생만 보고 관리할 수 있어요.';
+    $('#hr-login-pin').value = '';
+    hideError($('#hr-login-error'));
+    openModal('#hr-login-modal');
+    setTimeout(function () {
+      var pin = $('#hr-login-pin');
+      if (pin) { try { pin.focus(); } catch (e) { /* ignore */ } }
+    }, 40);
   }
 
   function renderTeacherRoleBanner() {
@@ -2076,7 +2116,7 @@
     $('#teacher-login-card').hidden = active;
     $('#teacher-app').hidden = !active;
     if (!active) {
-      paintHomeroomClassSelect();
+      paintHomeroomClassButtons();
       return;
     }
 
@@ -2151,13 +2191,12 @@
 
   function onHomeroomLogin(e) {
     e.preventDefault();
-    var errEl = $('#homeroom-login-error');
-    var sel = $('#homeroom-class-select');
-    var classId = sel ? sel.value : '';
-    var pin = $('#homeroom-pin').value.trim();
-    var year = activeStudentYear();
+    var errEl = $('#hr-login-error');
+    var year = hrLoginYearVal || activeStudentYear();
+    var classId = hrLoginClassId || '';
+    var pin = $('#hr-login-pin').value.trim();
 
-    if (!classId || !findClass(year, classId)) return showError(errEl, '우리 반을 선택해 주세요.');
+    if (!classId || !findClass(year, classId)) return showError(errEl, '우리 반을 다시 선택해 주세요.');
     if (!pin) return showError(errEl, '담임 비밀번호를 입력해 주세요.');
     var rec = homeroomRecord(year, classId);
     if (!rec) {
@@ -2173,7 +2212,10 @@
         return showError(errEl, '담임 비밀번호가 바뀌었어요. 다시 입력해 주세요.');
       }
       hideError(errEl);
-      $('#homeroom-pin').value = '';
+      $('#hr-login-pin').value = '';
+      closeModal('#hr-login-modal');
+      hrLoginClassId = null;
+      hrLoginYearVal = null;
       adminLoggedIn = false;
       saveAdminRemember('');
       homeroomSession = { year: year, classId: classId, pinHash: res.hash };
@@ -4129,6 +4171,8 @@
       renderAdminSuggestions();
       renderAdminUpdates();
       if (adminView === 'timetable') renderAdminTimetable();
+    } else {
+      paintHomeroomClassButtons();
     }
   }
 
@@ -4199,15 +4243,13 @@
       setPhoto: function (v) { myEditPhoto = v; myEditPhotoChanged = true; }
     });
 
-    // 탭3 선생님 (v15: 총괄 / 담임 선생님)
+    // 탭3 선생님 (v16: 반 버튼 → 담임 비밀번호 모달 / 총괄 로그인)
     $('#teacher-login-form').addEventListener('submit', onTeacherLogin);
-    var homeroomLoginForm = $('#homeroom-login-form');
-    if (homeroomLoginForm) homeroomLoginForm.addEventListener('submit', onHomeroomLogin);
-    $$('.login-role-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () { setTeacherLoginRole(btn.dataset.loginRole); });
-    });
-    var hrSel = $('#homeroom-class-select');
-    if (hrSel) hrSel.addEventListener('change', function () { hideError($('#homeroom-login-error')); });
+    var hrLoginForm = $('#hr-login-form');
+    if (hrLoginForm) hrLoginForm.addEventListener('submit', onHomeroomLogin);
+    var hrLoginPin = $('#hr-login-pin');
+    if (hrLoginPin) hrLoginPin.addEventListener('input', function () { hideError($('#hr-login-error')); });
+    $('#teacher-pin').addEventListener('input', function () { hideError($('#teacher-login-error')); });
     $('#teacher-logout-btn').addEventListener('click', teacherLogout);
     $$('.seg-btn[data-admin-view]').forEach(function (btn) {
       btn.addEventListener('click', function () {
@@ -4331,6 +4373,8 @@
         closeModal('#year-add-modal');
       } else if (!$('#install-guide-modal').hidden) {
         closeModal('#install-guide-modal');
+      } else if (!$('#hr-login-modal').hidden) {
+        closeModal('#hr-login-modal');
       }
     });
 
@@ -4379,7 +4423,6 @@
     }
 
     refreshClassUIs();
-    setTeacherLoginRole(teacherLoginRole);
     renderTeacherArea();
 
     // 저녁 8시 이후: 저장된 반이 있고 내일 체육이 있으면 팝업
