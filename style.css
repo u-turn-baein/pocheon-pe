@@ -1940,6 +1940,47 @@ main {
   box-shadow: 0 2px 6px rgba(22, 50, 76, 0.18);
 }
 
+/* =========================================================
+   v17: 총괄 큰 '← 전체 보기' 뒤로가기 버튼 · 담임 '← 반 선택'
+   ========================================================= */
+.btn-back-all {
+  display: flex;
+  width: 100%;
+  min-height: 56px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  border: 2px solid #6ecfaa;
+  border-radius: 16px;
+  background-color: #e1f9ef !important;
+  /* 삼성 인터넷 강제 다크 모드 반전 방어용 그라데이션 */
+  background-image: linear-gradient(180deg, #f2fdf8 0%, #cdf2e2 100%) !important;
+  color: #0a6b49 !important;
+  font-size: 17px;
+  font-weight: 900;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  box-shadow: 0 4px 12px rgba(14, 154, 106, 0.16);
+}
+.btn-back-all:active { transform: scale(0.97); }
+.btn-back-all::before { content: none; }
+
+#teacher-logout-btn.is-back {
+  min-height: 44px;
+  padding: 8px 12px;
+  border: 1.5px solid #8fd8bd;
+  background-color: #e1f9ef !important;
+  background-image: linear-gradient(180deg, #f2fdf8 0%, #d5f5e7 100%) !important;
+  color: #0a6b49 !important;
+  font-size: 14px;
+  font-weight: 900;
+  white-space: nowrap;
+}
+
+@media (max-width: 360px) {
+  .btn-back-all { font-size: 16px; padding: 10px 10px; }
+  #teacher-logout-btn.is-back { padding: 8px 9px; font-size: 13px; }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }

@@ -1,5 +1,5 @@
 /* =========================================================
-   포천 씽씽체육 — app.js (v16: 반 버튼 → 담임 비밀번호 로그인 · 담임 선생님 우리 반 전용 관리자)
+   포천 씽씽체육 — app.js (v17: 총괄 얼굴·이름 큰 '← 전체 보기' 뒤로가기 버튼 · 담임 '← 반 선택' · v16 반 버튼 → 담임 비밀번호 로그인)
    - Google Firebase Cloud Firestore(무료 Spark)에 저장해 기기끼리 실시간 동기화
    - 브라우저 localStorage는 빠른 화면·오프라인 캐시로 함께 사용
    ========================================================= */
@@ -2129,6 +2129,13 @@
     }
 
     renderTeacherRoleBanner();
+    // v17: 담임 화면은 로그아웃 버튼을 '← 반 선택'으로 바꿔 반 버튼 화면으로 돌아가는 느낌을 준다. (총괄은 '로그아웃' 유지)
+    var logoutBtn = $('#teacher-logout-btn');
+    if (logoutBtn) {
+      logoutBtn.textContent = hr ? '← 반 선택' : '로그아웃';
+      logoutBtn.setAttribute('aria-label', hr ? '반 선택 화면으로 돌아가기 (로그아웃)' : '선생님 로그아웃');
+      logoutBtn.classList.toggle('is-back', hr);
+    }
     var settingsBtn = $('.seg-btn[data-admin-view="settings"]');
     if (settingsBtn) settingsBtn.hidden = hr;
     var yearCard = $('#admin-year-card');
@@ -2244,10 +2251,24 @@
     renderTeacherArea();
   }
 
+  /* v17: 총괄이 특정 반을 보고 있을 때만 학생 목록 위에 큰 '← 전체 보기 (뒤로가기)' 버튼을 보여 준다. */
+  function renderAdminBackAllButton() {
+    var btn = $('#admin-back-all-btn');
+    if (!btn) return;
+    var show = !isHomeroom() && adminFilter !== 'all' && !!findClass(adminYear, adminFilter);
+    btn.hidden = !show;
+    if (show) {
+      btn.setAttribute('aria-label', classLabelById(adminYear, adminFilter) + '에서 전체 학생 목록으로 돌아가기');
+    } else {
+      btn.removeAttribute('aria-label');
+    }
+  }
+
   function renderAdminFilter() {
     var box = $('#admin-class-filter');
     if (!box) return;
     box.textContent = '';
+    renderAdminBackAllButton();
 
     if (isHomeroom()) {
       // 담임 선생님은 자기 반만 볼 수 있어 다른 반 칩은 그리지 않는다.
@@ -4251,6 +4272,11 @@
     if (hrLoginPin) hrLoginPin.addEventListener('input', function () { hideError($('#hr-login-error')); });
     $('#teacher-pin').addEventListener('input', function () { hideError($('#teacher-login-error')); });
     $('#teacher-logout-btn').addEventListener('click', teacherLogout);
+    var backAllBtn = $('#admin-back-all-btn');
+    if (backAllBtn) backAllBtn.addEventListener('click', function () {
+      // v17: 큰 뒤로가기 버튼 → 전체 보기로 즉시 복귀
+      pickAdminFilter('all');
+    });
     $$('.seg-btn[data-admin-view]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (isHomeroom() && btn.dataset.adminView === 'settings') return;
