@@ -4,9 +4,18 @@
 
 - 배포 주소: https://u-turn-baein.github.io/pocheon-pe/
 - 빌드 도구 없이 순수 HTML / CSS / JS로 동작합니다.
-- 현재 데이터는 브라우저 `localStorage`에만 저장됩니다. (확정 후 공용 저장소 연결 예정)
+- **v11부터 데이터는 Google Firebase Cloud Firestore(프로젝트 `pocheon-pe`, 서울 `asia-northeast3`, 무료 Spark 플랜)에 저장되어 선생님·학생 폰끼리 실시간으로 동기화됩니다.** 브라우저 `localStorage`는 빠른 화면·오프라인 캐시로 함께 쓰이며, 인터넷이 끊겨도 이 기기에서는 그대로 보이고 다시 연결되면 자동으로 서버에 반영됩니다.
 
-## 화면 (v10)
+## 데이터 구조 (Firestore)
+
+- `config/app` — `years`(학년도 목록), `defaultYear`, `defaultYearExplicit`, `adminPinHash`
+- `years/{year}` — `classes`, `periodCount`, `timetable`, `supplies`
+- `years/{year}/students/{id}` — `year`, `classId`, `name`, `phone`, `address`, `sns`, `photo`(400px JPEG data URL), `pinHash` + `pinSalt`(4자리 비밀번호의 SHA-256 해시, 평문 저장 안 함), `createdAt`, `updatedAt`
+- `years/{year}/suggestions/{id}` — `studentId`, `year`, `classId`, `className`, `name`, `category`, `message`, `read`, `reply`, `repliedAt`, `createdAt`
+- `years/{year}/updates/{id}` — `studentId`, `year`, `classId`, `className`, `name`, `photo`, `caption`, `reply`, `repliedAt`, `createdAt`
+- 보안 규칙은 `firestore.rules` 파일과 Firebase 콘솔에 게시된 규칙이 같습니다.
+
+## 화면 (v11)
 
 - **학년도별 분리**: 2026 / 2027학년도(＋ 추가 연도)마다 학생·반·시간표·건의사항·근황이 따로 저장됩니다. v5 이하 기록은 2026학년도로 자동 이전됩니다.
 - **학생 화면에는 학년도 선택이 없음**: 학년도 선택(📅 학년도별 보기, 연도별 학생 수, 기본 연도 지정)은 `박대인 선생님` 관리자 화면에만 있습니다. 학생 등록은 ‘학생 기본 연도’(지정하지 않으면 올해 연도)에 자동 저장됩니다. ‘내 정보’는 학년도를 고르지 않고 모든 학년도에서 반·이름·비밀번호로 찾으며, 이 기기에 기억해 두어 다시 들어와도 로그인 없이 자기 정보가 바로 열립니다(다른 학생 / 로그아웃 버튼으로 해제).
@@ -38,5 +47,6 @@
 
 - `index.html` — 화면 구조
 - `style.css` — 모바일 우선 디자인
-- `app.js` — 저장·화면·이벤트 로직
+- `app.js` — 저장·화면·이벤트 로직 (Firestore 동기화 포함)
+- `firestore.rules` — Cloud Firestore 보안 규칙 (참고용 사본)
 - `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png`, `icon-180.png` — 홈 화면 추가(PWA 설치) 지원

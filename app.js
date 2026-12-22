@@ -1,11 +1,24 @@
 /* =========================================================
-   포천 씽씽체육 — app.js
-   시안 체험 모드: 브라우저 localStorage에 저장
+   포천 씽씽체육 — app.js (v11)
+   - Google Firebase Cloud Firestore(무료 Spark)에 저장해 기기끼리 실시간 동기화
+   - 브라우저 localStorage는 빠른 화면·오프라인 캐시로 함께 사용
    ========================================================= */
 (function () {
   'use strict';
 
   var STORAGE_KEY = 'pocheon-pe-v1';
+
+  /* Firebase 웹 앱 설정 (pocheon-pe 프로젝트 · 무료 Spark 플랜) */
+  var FIREBASE_CONFIG = {
+    apiKey: 'AIzaSyBlpkRnzkk2-Qya_M0zHkvE1yRSmgNurUg',
+    authDomain: 'pocheon-pe.firebaseapp.com',
+    projectId: 'pocheon-pe',
+    storageBucket: 'pocheon-pe.firebasestorage.app',
+    messagingSenderId: '961368401371',
+    appId: '1:961368401371:web:90562450c76663f121b3fe'
+  };
+  /* 관리자 기본 비밀번호 '1234'의 SHA-256 해시 — sha256('admin:1234') */
+  var ADMIN_DEFAULT_PIN_HASH = 'f8e68e8d44bfb5314974a97f787d017ff6ac9d0046083f28665fcf96f0cef80c';
   var STUDENT_KEY = 'pocheon_pe_current_student';
   var MAX_PHOTO_DIM = 400;
   var PHOTO_QUALITY = 0.82;
@@ -65,7 +78,7 @@
   function defaultDb() {
     var years = {};
     BASE_YEARS.concat([currentCalendarYear()]).forEach(function (y) { ensureYearIn(years, y); });
-    return { adminPin: '1234', activeYear: currentCalendarYear(), defaultYearExplicit: false, years: years };
+    return { adminPinHash: ADMIN_DEFAULT_PIN_HASH, adminPin: '', activeYear: currentCalendarYear(), defaultYearExplicit: false, years: years };
   }
 
   /* 연도 하나의 데이터를 정리한다.
@@ -104,7 +117,9 @@
               phone: typeof s.phone === 'string' ? s.phone : '',
               address: typeof s.address === 'string' ? s.address : '',
               sns: typeof s.sns === 'string' ? s.sns.slice(0, 100) : '',
-              pin: /^\d{4}$/.test(String(s.pin)) ? String(s.pin) : '0000',
+              pin: /^\d{4}$/.test(String(s.pin)) ? String(s.pin) : '',
+              pinHash: typeof s.pinHash === 'string' ? s.pinHash.slice(0, 128) : '',
+              pinSalt: typeof s.pinSalt === 'string' ? s.pinSalt.slice(0, 64) : '',
               createdAt: s.createdAt || Date.now(),
               updatedAt: s.updatedAt || Date.now()
             };
@@ -193,7 +208,9 @@
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return defaultDb();
 
-      var adminPin = /^\d{4,8}$/.test(String(parsed.adminPin)) ? String(parsed.adminPin) : '1234';
+      var adminPin = /^\d{4,8}$/.test(String(parsed.adminPin)) ? String(parsed.adminPin) : '';
+      var adminPinHash = (typeof parsed.adminPinHash === 'string' && parsed.adminPinHash) ? parsed.adminPinHash : '';
+      if (!adminPinHash && !adminPin) adminPinHash = ADMIN_DEFAULT_PIN_HASH;
       var years = {};
 
       if (parsed.years && typeof parsed.years === 'object' && !Array.isArray(parsed.years)) {
@@ -217,7 +234,7 @@
         ? parsed.defaultYearExplicit
         : (activeYear !== currentCalendarYear());
 
-      return { adminPin: adminPin, activeYear: activeYear, defaultYearExplicit: defaultYearExplicit, years: years };
+      return { adminPinHash: adminPinHash, adminPin: adminPin, activeYear: activeYear, defaultYearExplicit: defaultYearExplicit, years: years };
     } catch (e) {
       return defaultDb();
     }
@@ -228,10 +245,414 @@
   function persist() {
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
-      return true;
     } catch (e) {
       return false;
     }
+    schedulePush(250);
+    return true;
+  }
+
+  /* 서버 스냅숏을 그대로 캐시에만 저장할 때 (다시 서버로 밀어 올리지 않는다) */
+  function saveLocalCache() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) { /* ignore */ }
+  }
+
+  /* ---------- PIN 해시 (SHA-256, 학생·관리자 비밀번호를 평문으로 저장하지 않는다) ---------- */
+  function sha256Hex(text) {
+    try {
+      if (window.crypto && window.crypto.subtle && window.TextEncoder) {
+        return window.crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text))).then(function (buf) {
+          var arr = new Uint8Array(buf), hex = '';
+          for (var i = 0; i < arr.length; i++) hex += ('0' + arr[i].toString(16)).slice(-2);
+          return hex;
+        }).catch(function () { return ''; });
+      }
+    } catch (e) { /* ignore */ }
+    return Promise.resolve('');
+  }
+
+  function newSalt() { return 's' + Date.now().toString(36) + Math.random().toString(36).slice(2, 10); }
+  function hashPin(pin, salt) { return sha256Hex(String(salt || '') + ':' + String(pin)); }
+
+  function verifyStudentPin(stu, pin) {
+    if (!stu) return Promise.resolve(false);
+    if (stu.pinHash && stu.pinSalt) {
+      return hashPin(pin, stu.pinSalt).then(function (h) { return !!h && h === stu.pinHash; });
+    }
+    return Promise.resolve(!!stu.pin && stu.pin === String(pin));
+  }
+
+  function verifyAdminPin(pin) {
+    var target = db.adminPinHash || '';
+    if (!target && db.adminPin) return Promise.resolve(String(db.adminPin) === String(pin));
+    if (!target) target = ADMIN_DEFAULT_PIN_HASH;
+    return hashPin(pin, 'admin').then(function (h) { return !!h && h === target; });
+  }
+
+  /* v10 이하에서 localStorage에 평문으로 있던 비밀번호를 해시로 바꾼다. */
+  function preparePinHashes() {
+    var jobs = [];
+    if (db.adminPin && !db.adminPinHash) {
+      (function (plain) {
+        jobs.push(hashPin(plain, 'admin').then(function (h) { if (h) { db.adminPinHash = h; db.adminPin = ''; } }));
+      })(db.adminPin);
+    }
+    yearList().forEach(function (y) {
+      yd(y).students.forEach(function (stu) {
+        if (!stu.pinHash && stu.pin && /^\d{4}$/.test(stu.pin)) {
+          (function (s) {
+            var salt = newSalt();
+            jobs.push(hashPin(s.pin, salt).then(function (h) {
+              if (h) { s.pinSalt = salt; s.pinHash = h; s.pin = ''; }
+            }));
+          })(stu);
+        }
+      });
+    });
+    return Promise.all(jobs).then(function () { saveLocalCache(); });
+  }
+
+  /* =========================================================
+     Cloud Firestore 동기화 (pocheon-pe · 무료 Spark)
+       config/app                    { years, defaultYear, defaultYearExplicit, adminPinHash, updatedAt }
+       years/{year}                  { classes, periodCount, timetable, supplies, updatedAt }
+       years/{year}/students/{id}
+       years/{year}/suggestions/{id}
+       years/{year}/updates/{id}
+     ========================================================= */
+  var cloud = {
+    ready: false, fs: null, bootstrapped: false, configFirst: false,
+    pendingFirst: 0, subscribedYears: {}, yearSubs: {},
+    applied: { config: null, years: {} },
+    pushTimer: null, pushing: false, pushAgain: false, retryTimer: null,
+    applyTimer: null
+  };
+
+  function cloudEmptyYearState() { return { meta: null, students: {}, suggestions: {}, updates: {} }; }
+
+  function configCore() {
+    return {
+      years: yearList(),
+      defaultYear: activeStudentYear(),
+      defaultYearExplicit: !!db.defaultYearExplicit,
+      adminPinHash: String(db.adminPinHash || '')
+    };
+  }
+
+  function yearMetaPayload(y) {
+    return {
+      classes: (y.classes || []).map(function (c) { return { id: c.id, grade: c.grade, classNo: c.classNo }; }),
+      periodCount: y.periodCount,
+      timetable: y.timetable,
+      supplies: y.supplies
+    };
+  }
+
+  function studentPayload(stu) {
+    return {
+      id: String(stu.id),
+      year: String(stu.year),
+      classId: String(stu.classId || ''),
+      name: String(stu.name || ''),
+      photo: typeof stu.photo === 'string' ? stu.photo : '',
+      phone: typeof stu.phone === 'string' ? stu.phone : '',
+      address: typeof stu.address === 'string' ? stu.address : '',
+      sns: typeof stu.sns === 'string' ? stu.sns : '',
+      pinHash: String(stu.pinHash || ''),
+      pinSalt: String(stu.pinSalt || ''),
+      pin: String(stu.pin || ''),
+      createdAt: stu.createdAt || 0,
+      updatedAt: stu.updatedAt || 0
+    };
+  }
+
+  function suggestionPayload(g) {
+    return {
+      id: String(g.id),
+      year: String(g.year),
+      studentId: String(g.studentId || ''),
+      classId: String(g.classId || ''),
+      className: String(g.className || ''),
+      name: String(g.name || ''),
+      category: String(g.category || ''),
+      message: String(g.message || ''),
+      read: !!g.read,
+      reply: String(g.reply || ''),
+      repliedAt: g.repliedAt || 0,
+      createdAt: g.createdAt || 0
+    };
+  }
+
+  function updatePayload(u) {
+    return {
+      id: String(u.id),
+      year: String(u.year),
+      studentId: String(u.studentId || ''),
+      classId: String(u.classId || ''),
+      className: String(u.className || ''),
+      name: String(u.name || ''),
+      photo: String(u.photo || ''),
+      caption: String(u.caption || ''),
+      reply: String(u.reply || ''),
+      repliedAt: u.repliedAt || 0,
+      createdAt: u.createdAt || 0
+    };
+  }
+
+  function itemPayload(kind, item) {
+    if (kind === 'students') return studentPayload(item);
+    if (kind === 'suggestions') return suggestionPayload(item);
+    return updatePayload(item);
+  }
+
+  function schedulePush(delay) {
+    if (!cloud.ready) return;
+    if (cloud.pushTimer) clearTimeout(cloud.pushTimer);
+    cloud.pushTimer = setTimeout(function () {
+      cloud.pushTimer = null;
+      pushToFirestore();
+    }, typeof delay === 'number' ? delay : 250);
+  }
+
+  function pushToFirestore() {
+    if (!cloud.ready || !cloud.bootstrapped) return;
+    if (cloud.pushing) { cloud.pushAgain = true; return; }
+    var fs = cloud.fs;
+    if (!fs) return;
+
+    var writes = [];
+
+    var cfg = configCore();
+    var cfgJson = JSON.stringify(cfg);
+    if (cfgJson !== cloud.applied.config) {
+      writes.push({
+        kind: 'set', path: 'config/app',
+        data: { years: cfg.years, defaultYear: cfg.defaultYear, defaultYearExplicit: cfg.defaultYearExplicit, adminPinHash: cfg.adminPinHash, updatedAt: Date.now() },
+        done: function () { cloud.applied.config = cfgJson; }
+      });
+    }
+
+    yearList().forEach(function (year) {
+      var y = yd(year);
+      if (!cloud.applied.years[year]) cloud.applied.years[year] = cloudEmptyYearState();
+      var ay = cloud.applied.years[year];
+
+      var meta = yearMetaPayload(y);
+      var metaJson = JSON.stringify(meta);
+      if (metaJson !== ay.meta) {
+        writes.push({
+          kind: 'set', path: 'years/' + year,
+          data: { classes: meta.classes, periodCount: meta.periodCount, timetable: meta.timetable, supplies: meta.supplies, updatedAt: Date.now() },
+          done: function () { ay.meta = metaJson; }
+        });
+      }
+
+      ['students', 'suggestions', 'updates'].forEach(function (kind) {
+        var list = y[kind] || [];
+        var byId = {};
+        var current = {};
+        list.forEach(function (item) {
+          byId[item.id] = item;
+          current[item.id] = JSON.stringify(itemPayload(kind, item));
+        });
+
+        Object.keys(current).forEach(function (id) {
+          if (current[id] !== ay[kind][id]) {
+            var data = itemPayload(kind, byId[id]);
+            writes.push({
+              kind: 'set', path: 'years/' + year + '/' + kind + '/' + id, data: data,
+              done: (function (iid, savedJson) { return function () { ay[kind][iid] = savedJson; }; })(id, current[id])
+            });
+          }
+        });
+        Object.keys(ay[kind]).forEach(function (id) {
+          if (!byId.hasOwnProperty(id)) {
+            writes.push({
+              kind: 'delete', path: 'years/' + year + '/' + kind + '/' + id,
+              done: (function (iid) { return function () { delete ay[kind][iid]; }; })(id)
+            });
+          }
+        });
+      });
+    });
+
+    if (!writes.length) return;
+
+    cloud.pushing = true;
+    var CHUNK = 400;
+    var idx = 0;
+    function nextChunk() {
+      if (idx >= writes.length) return Promise.resolve();
+      var part = writes.slice(idx, idx + CHUNK);
+      idx += CHUNK;
+      var batch = fs.batch();
+      part.forEach(function (w) {
+        var ref = fs.doc(w.path);
+        if (w.kind === 'set') batch.set(ref, w.data); else batch.delete(ref);
+      });
+      return batch.commit().then(function () {
+        part.forEach(function (w) { w.done(); });
+        return nextChunk();
+      });
+    }
+    nextChunk().then(function () {
+      cloud.pushing = false;
+      yearList().forEach(cloudSubscribeYear);
+      if (cloud.pushAgain) { cloud.pushAgain = false; schedulePush(30); }
+    }).catch(function (err) {
+      cloud.pushing = false;
+      console.warn('Firestore 저장 실패', err);
+      toast('서버에 저장하지 못했어요. 인터넷 연결을 확인해 주세요. (이 기기에는 저장됨)');
+      if (!cloud.retryTimer) {
+        cloud.retryTimer = setTimeout(function () { cloud.retryTimer = null; schedulePush(0); }, 8000);
+      }
+    });
+  }
+
+  function scheduleRender() {
+    if (cloud.applyTimer) return;
+    cloud.applyTimer = setTimeout(function () {
+      cloud.applyTimer = null;
+      try {
+        refreshClassUIs();
+        if (myStudentId) {
+          if (!findStudent(myStudentYear, myStudentId)) closeMyInfo();
+          else if (activeTab === 'myinfo') renderMyInfoView();
+        }
+        if (adminLoggedIn) renderTeacherArea();
+      } catch (e) { console.warn('동기화 후 화면 갱신 실패', e); }
+    }, 120);
+  }
+
+  function cloudHandleConfig(snap) {
+    var data = snap.exists ? snap.data() : null;
+    if (!data) {
+      cloud.applied.config = null;
+      cloudTryBootstrap();
+      return;
+    }
+    var core = {
+      years: Array.isArray(data.years) ? data.years.filter(function (y) { return /^\d{4}$/.test(String(y)); }).map(String).sort() : [],
+      defaultYear: /^\d{4}$/.test(String(data.defaultYear)) ? String(data.defaultYear) : currentCalendarYear(),
+      defaultYearExplicit: !!data.defaultYearExplicit,
+      adminPinHash: typeof data.adminPinHash === 'string' ? data.adminPinHash : ''
+    };
+    var json = JSON.stringify(core);
+    if (json !== cloud.applied.config) {
+      core.years.forEach(function (y) { ensureYear(y); });
+      if (core.adminPinHash) db.adminPinHash = core.adminPinHash;
+      if (core.defaultYearExplicit) { db.activeYear = core.defaultYear; db.defaultYearExplicit = true; }
+      else { db.defaultYearExplicit = false; }
+      cloud.applied.config = json;
+      saveLocalCache();
+      scheduleRender();
+    }
+    core.years.forEach(cloudSubscribeYear);
+    cloudTryBootstrap();
+  }
+
+  function cloudHandleYearMeta(year, snap) {
+    if (!snap.exists) return;
+    if (!db.years[year]) db.years[year] = defaultYearData();
+    var norm = normalizeYearData(snap.data(), year);
+    var payload = yearMetaPayload(norm);
+    var json = JSON.stringify(payload);
+    if (!cloud.applied.years[year]) cloud.applied.years[year] = cloudEmptyYearState();
+    var ay = cloud.applied.years[year];
+    if (ay.meta === json) return;
+    var y = db.years[year];
+    y.classes = payload.classes;
+    y.periodCount = payload.periodCount;
+    y.timetable = payload.timetable;
+    y.supplies = payload.supplies;
+    ay.meta = json;
+    saveLocalCache();
+    scheduleRender();
+  }
+
+  function cloudHandleCollection(year, kind, snap) {
+    if (!db.years[year]) db.years[year] = defaultYearData();
+    var docs = [];
+    snap.forEach(function (d) {
+      var raw = d.data() || {};
+      raw.id = d.id;
+      docs.push(raw);
+    });
+    var tmp = {};
+    tmp[kind] = docs;
+    var normalized = normalizeYearData(tmp, year)[kind] || [];
+    var jsonMap = {};
+    normalized.forEach(function (item) { jsonMap[item.id] = JSON.stringify(itemPayload(kind, item)); });
+    if (!cloud.applied.years[year]) cloud.applied.years[year] = cloudEmptyYearState();
+    var ay = cloud.applied.years[year];
+    var appliedMap = ay[kind] || {};
+    var same = Object.keys(jsonMap).length === Object.keys(appliedMap).length;
+    if (same) {
+      for (var id in jsonMap) {
+        if (appliedMap[id] !== jsonMap[id]) { same = false; break; }
+      }
+    }
+    if (same) return;
+    yd(year)[kind] = normalized;
+    ay[kind] = jsonMap;
+    saveLocalCache();
+    scheduleRender();
+  }
+
+  function cloudSubscribeYear(year) {
+    if (!cloud.ready || cloud.subscribedYears[year] || !db.years[year]) return;
+    cloud.subscribedYears[year] = true;
+    var fs = cloud.fs;
+    function watch(makeRef, handler) {
+      cloud.pendingFirst += 1;
+      var first = true;
+      var unsub = makeRef().onSnapshot(function (snap) {
+        try { handler(snap); } catch (e) { console.warn('Firestore 반영 오류', e); }
+        if (first) { first = false; cloud.pendingFirst -= 1; cloudTryBootstrap(); }
+      }, function (err) {
+        console.warn('Firestore 듣기 오류', err);
+        if (first) { first = false; cloud.pendingFirst -= 1; cloudTryBootstrap(); }
+      });
+      cloud.yearSubs[year] = cloud.yearSubs[year] || [];
+      cloud.yearSubs[year].push(unsub);
+    }
+    watch(function () { return fs.doc('years/' + year); }, function (snap) { cloudHandleYearMeta(year, snap); });
+    ['students', 'suggestions', 'updates'].forEach(function (kind) {
+      watch(function () { return fs.collection('years/' + year + '/' + kind); }, function (snap) { cloudHandleCollection(year, kind, snap); });
+    });
+  }
+
+  function cloudTryBootstrap() {
+    if (cloud.bootstrapped || !cloud.ready) return;
+    if (!cloud.configFirst || cloud.pendingFirst > 0) return;
+    cloud.bootstrapped = true;
+    schedulePush(0);
+  }
+
+  function cloudInit() {
+    try {
+      if (typeof firebase === 'undefined' || !firebase.firestore) return;
+      if (!firebase.apps || !firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+      cloud.fs = firebase.firestore();
+      cloud.ready = true;
+    } catch (e) {
+      console.warn('Firebase 초기화 실패 — 이 기기 저장만 사용', e);
+      cloud.ready = false;
+      return;
+    }
+
+    yearList().forEach(cloudSubscribeYear);
+
+    var first = true;
+    cloud.fs.doc('config/app').onSnapshot(function (snap) {
+      try { cloudHandleConfig(snap); } catch (e) { console.warn('설정 반영 오류', e); }
+      if (first) { first = false; cloud.configFirst = true; cloudTryBootstrap(); }
+    }, function (err) {
+      console.warn('Firestore 설정 듣기 오류', err);
+      if (first) { first = false; cloud.configFirst = true; cloudTryBootstrap(); }
+    });
+
+    window.addEventListener('online', function () { schedulePush(0); });
   }
 
   /* ---------- 학년도별 데이터 접근 ---------- */
@@ -718,40 +1139,56 @@
       return showError(errEl, '같은 반에 같은 이름이 이미 등록되어 있어요. ‘내 정보 확인’ 탭에서 비밀번호로 확인해 주세요.');
     }
 
-    var stu = {
-      id: makeId(),
-      year: studentYear,
-      classId: registerClassId,
-      name: name,
-      photo: registerPhoto,
-      phone: phone,
-      address: address,
-      sns: sns,
-      pin: pin,
-      createdAt: Date.now(),
-      updatedAt: Date.now()
-    };
-    data.students.push(stu);
-    if (!persist()) {
-      data.students.pop();
-      return showError(errEl, '저장 공간이 부족해 저장하지 못했어요. 사진을 줄여서 다시 시도해 주세요.');
-    }
+    var salt = newSalt();
+    hashPin(pin, salt).then(function (hashed) {
+      var yearNow = studentYear;
+      var dataNow = yd(yearNow);
+      if (!registerClassId || !findClass(yearNow, registerClassId)) {
+        return showError(errEl, '반을 선택해 주세요.');
+      }
+      var dupNow = dataNow.students.some(function (s) {
+        return s.classId === registerClassId && s.name === name;
+      });
+      if (dupNow) {
+        return showError(errEl, '같은 반에 같은 이름이 이미 등록되어 있어요. ‘내 정보 확인’ 탭에서 비밀번호로 확인해 주세요.');
+      }
+      var stu = {
+        id: makeId(),
+        year: yearNow,
+        classId: registerClassId,
+        name: name,
+        photo: registerPhoto,
+        phone: phone,
+        address: address,
+        sns: sns,
+        pin: hashed ? '' : pin,
+        pinHash: hashed || '',
+        pinSalt: hashed ? salt : '',
+        createdAt: Date.now(),
+        updatedAt: Date.now()
+      };
+      dataNow.students.push(stu);
+      if (!persist()) {
+        dataNow.students.pop();
+        return showError(errEl, '저장 공간이 부족해 저장하지 못했어요. 사진을 줄여서 다시 시도해 주세요.');
+      }
 
-    hideError(errEl);
-    $('#register-form').reset();
-    registerPhoto = '';
-    renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
-    $('#register-photo-remove').hidden = true;
+      hideError(errEl);
+      $('#register-form').reset();
+      registerPhoto = '';
+      renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
+      $('#register-photo-remove').hidden = true;
 
-    // 이 기기에 방금 등록한 학생을 기억해 둔다 → ‘내 정보’ 탭에서 바로 자기 정보가 열린다.
-    rememberStudent(studentYear, stu.id);
-    myStudentYear = studentYear;
-    myStudentId = stu.id;
+      // 이 기기에 방금 등록한 학생을 기억해 둔다 → ‘내 정보’ 탭에서 바로 자기 정보가 열린다.
+      rememberStudent(yearNow, stu.id);
+      myStudentYear = yearNow;
+      myStudentId = stu.id;
 
-    toast('등록 완료! ' + name + ' 학생의 정보가 저장됐어요 🎉');
-    if (adminLoggedIn) { renderAdminYearBar(); renderAdminFilter(); renderStudentGrid(); renderClassManageList(); }
-    var nameInput = $('#register-name');
-    if (nameInput) nameInput.focus();
+      toast('등록 완료! ' + name + ' 학생의 정보가 저장됐어요 🎉');
+      if (adminLoggedIn) { renderAdminYearBar(); renderAdminFilter(); renderStudentGrid(); renderClassManageList(); }
+      var nameInput = $('#register-name');
+      if (nameInput) nameInput.focus();
+    });
   }
 
   /* =========================================================
@@ -775,44 +1212,57 @@
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
     if (!/^\d{4}$/.test(pin)) return showError(errEl, '비밀번호 4자리를 입력해 주세요.');
 
-    var stu = null;
-    var foundYear = null;
+    var candidates = [];
     var years = studentLookupYears();
-    for (var yi = 0; yi < years.length && !stu; yi++) {
+    for (var yi = 0; yi < years.length; yi++) {
       var list = yd(years[yi]).students;
       for (var i = 0; i < list.length; i++) {
         var s = list[i];
-        if (s.classId === myClassId && s.name === name && s.pin === pin) { stu = s; foundYear = years[yi]; break; }
+        if (s.classId === myClassId && s.name === name) candidates.push({ stu: s, year: years[yi] });
       }
     }
-    if (!stu) {
-      return showError(errEl, '입력한 반, 이름, 비밀번호와 일치하는 학생을 찾지 못했어요. 다시 확인해 주세요.');
+
+    var idx = 0;
+    function tryNext() {
+      if (idx >= candidates.length) return Promise.resolve(null);
+      var c = candidates[idx++];
+      return verifyStudentPin(c.stu, pin).then(function (ok) {
+        return ok ? c : tryNext();
+      });
     }
 
-    hideError(errEl);
-    myStudentId = stu.id;
-    myStudentYear = foundYear;
-    rememberStudent(foundYear, stu.id);
-    ttClassId = stu.classId;
-    persistTtClass();
-    $('#myinfo-login-card').hidden = true;
-    $('#myinfo-edit-card').hidden = true;
-    $('#myinfo-view-card').hidden = false;
-    suggestCategory = '';
-    var msg = $('#suggest-message');
-    if (msg) msg.value = '';
-    updateSuggestCounter();
-    hideError($('#suggest-error'));
-    myUpdatePhoto = '';
-    var cap = $('#myupdate-caption');
-    if (cap) cap.value = '';
-    renderPhotoBox($('#myupdate-photo-preview'), '', '근황 사진', '📸');
-    var rm = $('#myupdate-photo-remove');
-    if (rm) rm.hidden = true;
-    hideError($('#myupdate-error'));
-    renderMyInfoView();
-    window.scrollTo(0, 0);
-    maybeAutoEveningStudent(stu.classId, foundYear);
+    tryNext().then(function (match) {
+      if (!match) {
+        return showError(errEl, '입력한 반, 이름, 비밀번호와 일치하는 학생을 찾지 못했어요. 다시 확인해 주세요.');
+      }
+      var foundYear = match.year;
+      var stu = findStudent(foundYear, match.stu.id) || match.stu;
+
+      hideError(errEl);
+      myStudentId = stu.id;
+      myStudentYear = foundYear;
+      rememberStudent(foundYear, stu.id);
+      ttClassId = stu.classId;
+      persistTtClass();
+      $('#myinfo-login-card').hidden = true;
+      $('#myinfo-edit-card').hidden = true;
+      $('#myinfo-view-card').hidden = false;
+      suggestCategory = '';
+      var msg = $('#suggest-message');
+      if (msg) msg.value = '';
+      updateSuggestCounter();
+      hideError($('#suggest-error'));
+      myUpdatePhoto = '';
+      var cap = $('#myupdate-caption');
+      if (cap) cap.value = '';
+      renderPhotoBox($('#myupdate-photo-preview'), '', '근황 사진', '📸');
+      var rm = $('#myupdate-photo-remove');
+      if (rm) rm.hidden = true;
+      hideError($('#myupdate-error'));
+      renderMyInfoView();
+      window.scrollTo(0, 0);
+      maybeAutoEveningStudent(stu.classId, foundYear);
+    });
   }
 
   function renderMyInfoView() {
@@ -873,30 +1323,36 @@
     if (dup) return showError(errEl, '그 반에 같은 이름이 이미 있어요. 반이나 이름을 다시 확인해 주세요.');
     if (newPin && !/^\d{4}$/.test(newPin)) return showError(errEl, '새 비밀번호는 숫자 4자리로 입력해 주세요.');
 
-    var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, sns: stu.sns, pin: stu.pin, photo: stu.photo, updatedAt: stu.updatedAt };
-    stu.name = name;
-    stu.classId = myEditClassId;
-    stu.phone = phone;
-    stu.address = address;
-    stu.sns = sns;
-    if (newPin) stu.pin = newPin;
-    if (myEditPhotoChanged) stu.photo = myEditPhoto;
-    stu.updatedAt = Date.now();
+    var pinSaltNew = newPin ? newSalt() : '';
+    (newPin ? hashPin(newPin, pinSaltNew) : Promise.resolve('')).then(function (pinHashed) {
+      var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, sns: stu.sns, pin: stu.pin, pinHash: stu.pinHash, pinSalt: stu.pinSalt, photo: stu.photo, updatedAt: stu.updatedAt };
+      stu.name = name;
+      stu.classId = myEditClassId;
+      stu.phone = phone;
+      stu.address = address;
+      stu.sns = sns;
+      if (newPin) {
+        if (pinHashed) { stu.pin = ''; stu.pinHash = pinHashed; stu.pinSalt = pinSaltNew; }
+        else { stu.pin = newPin; stu.pinHash = ''; stu.pinSalt = ''; }
+      }
+      if (myEditPhotoChanged) stu.photo = myEditPhoto;
+      stu.updatedAt = Date.now();
 
-    if (!persist()) {
-      Object.assign(stu, backup);
-      return showError(errEl, '저장 공간이 부족해 저장하지 못했어요. 사진을 줄여서 다시 시도해 주세요.');
-    }
+      if (!persist()) {
+        Object.assign(stu, backup);
+        return showError(errEl, '저장 공간이 부족해 저장하지 못했어요. 사진을 줄여서 다시 시도해 주세요.');
+      }
 
-    myClassId = stu.classId;
-    ttClassId = stu.classId;
-    persistTtClass();
-    $('#myinfo-edit-card').hidden = true;
-    $('#myinfo-view-card').hidden = false;
-    renderMyInfoView();
-    paintMyinfoClasses();
-    toast('수정 완료! 내 정보가 바뀌었어요 ✨');
-    if (adminLoggedIn) { renderAdminYearBar(); renderAdminFilter(); renderStudentGrid(); renderClassManageList(); renderAdminSuggestions(); }
+      myClassId = stu.classId;
+      ttClassId = stu.classId;
+      persistTtClass();
+      $('#myinfo-edit-card').hidden = true;
+      $('#myinfo-view-card').hidden = false;
+      renderMyInfoView();
+      paintMyinfoClasses();
+      toast('수정 완료! 내 정보가 바뀌었어요 ✨');
+      if (adminLoggedIn) { renderAdminYearBar(); renderAdminFilter(); renderStudentGrid(); renderClassManageList(); renderAdminSuggestions(); }
+    });
   }
 
   function closeMyInfo() {
@@ -1411,18 +1867,20 @@
     var errEl = $('#teacher-login-error');
     var pin = $('#teacher-pin').value.trim();
     if (!pin) return showError(errEl, '관리자 비밀번호를 입력해 주세요.');
-    if (pin !== db.adminPin) return showError(errEl, '비밀번호가 맞지 않아요. 다시 입력해 주세요.');
+    verifyAdminPin(pin).then(function (ok) {
+      if (!ok) return showError(errEl, '비밀번호가 맞지 않아요. 다시 입력해 주세요.');
 
-    hideError(errEl);
-    $('#teacher-pin').value = '';
-    adminLoggedIn = true;
-    adminView = 'faces';
-    adminYear = activeStudentYear();
-    adminFilter = 'all';
-    revealedIds = {};
-    setMemorizeMode(false);
-    renderTeacherArea();
-    maybeAutoEveningAdmin();
+      hideError(errEl);
+      $('#teacher-pin').value = '';
+      adminLoggedIn = true;
+      adminView = 'faces';
+      adminYear = activeStudentYear();
+      adminFilter = 'all';
+      revealedIds = {};
+      setMemorizeMode(false);
+      renderTeacherArea();
+      maybeAutoEveningAdmin();
+    });
   }
 
   function teacherLogout() {
@@ -1688,29 +2146,35 @@
     if (dup) return showError(errEl, '그 반에 같은 이름이 이미 있어요.');
     if (pin && !/^\d{4}$/.test(pin)) return showError(errEl, '새 비밀번호는 숫자 4자리로 입력해 주세요.');
 
-    var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, sns: stu.sns, pin: stu.pin, photo: stu.photo, updatedAt: stu.updatedAt };
-    stu.name = name;
-    stu.classId = classId;
-    stu.phone = phone;
-    stu.address = address;
-    stu.sns = sns;
-    if (pin) stu.pin = pin;
-    if (editPhotoChanged) stu.photo = editPhoto;
-    stu.updatedAt = Date.now();
+    var adminPinSalt = pin ? newSalt() : '';
+    (pin ? hashPin(pin, adminPinSalt) : Promise.resolve('')).then(function (pinHashed) {
+      var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, sns: stu.sns, pin: stu.pin, pinHash: stu.pinHash, pinSalt: stu.pinSalt, photo: stu.photo, updatedAt: stu.updatedAt };
+      stu.name = name;
+      stu.classId = classId;
+      stu.phone = phone;
+      stu.address = address;
+      stu.sns = sns;
+      if (pin) {
+        if (pinHashed) { stu.pin = ''; stu.pinHash = pinHashed; stu.pinSalt = adminPinSalt; }
+        else { stu.pin = pin; stu.pinHash = ''; stu.pinSalt = ''; }
+      }
+      if (editPhotoChanged) stu.photo = editPhoto;
+      stu.updatedAt = Date.now();
 
-    if (!persist()) {
-      Object.assign(stu, backup);
-      return showError(errEl, '저장 공간이 부족해 저장하지 못했어요. 사진을 줄여서 다시 시도해 주세요.');
-    }
+      if (!persist()) {
+        Object.assign(stu, backup);
+        return showError(errEl, '저장 공간이 부족해 저장하지 못했어요. 사진을 줄여서 다시 시도해 주세요.');
+      }
 
-    closeModal('#edit-modal');
-    renderAdminYearBar();
-    renderAdminFilter();
-    renderStudentGrid();
-    renderClassManageList();
-    renderAdminSuggestions();
-    if (myStudentId === stu.id) renderMyInfoView();
-    toast('수정 완료! 학생 정보가 바뀌었어요 ✨');
+      closeModal('#edit-modal');
+      renderAdminYearBar();
+      renderAdminFilter();
+      renderStudentGrid();
+      renderClassManageList();
+      renderAdminSuggestions();
+      if (myStudentId === stu.id) renderMyInfoView();
+      toast('수정 완료! 학생 정보가 바뀌었어요 ✨');
+    });
   }
 
   /* ---------- 반 설정 관리 ---------- */
@@ -2207,20 +2671,27 @@
     var next = $('#change-pin-new').value.trim();
     var next2 = $('#change-pin-confirm').value.trim();
 
-    if (cur !== db.adminPin) return showError(errEl, '현재 비밀번호가 맞지 않아요.');
-    if (!/^\d{4,8}$/.test(next)) return showError(errEl, '새 비밀번호는 숫자 4~8자리로 정해 주세요.');
-    if (next !== next2) return showError(errEl, '새 비밀번호가 두 번 다르게 입력됐어요.');
+    verifyAdminPin(cur).then(function (ok) {
+      if (!ok) return showError(errEl, '현재 비밀번호가 맞지 않아요.');
+      if (!/^\d{4,8}$/.test(next)) return showError(errEl, '새 비밀번호는 숫자 4~8자리로 정해 주세요.');
+      if (next !== next2) return showError(errEl, '새 비밀번호가 두 번 다르게 입력됐어요.');
 
-    var before = db.adminPin;
-    db.adminPin = next;
-    if (!persist()) {
-      db.adminPin = before;
-      return showError(errEl, '저장하지 못했어요. 다시 시도해 주세요.');
-    }
+      hashPin(next, 'admin').then(function (hashed) {
+        var beforeHash = db.adminPinHash;
+        var beforePlain = db.adminPin;
+        if (hashed) { db.adminPinHash = hashed; db.adminPin = ''; }
+        else { db.adminPin = next; db.adminPinHash = ''; }
+        if (!persist()) {
+          db.adminPinHash = beforeHash;
+          db.adminPin = beforePlain;
+          return showError(errEl, '저장하지 못했어요. 다시 시도해 주세요.');
+        }
 
-    hideError(errEl);
-    $('#change-pin-form').reset();
-    toast('관리자 비밀번호를 바꿨어요. 🔐');
+        hideError(errEl);
+        $('#change-pin-form').reset();
+        toast('관리자 비밀번호를 바꿨어요. 🔐');
+      });
+    });
   }
 
   /* =========================================================
@@ -3248,6 +3719,9 @@
 
     // 저녁 8시 이후: 저장된 반이 있고 내일 체육이 있으면 팝업
     if (ttClassId) maybeAutoEveningStudent(ttClassId, studentYear);
+
+    // 예전 평문 비밀번호를 해시로 바꾼 뒤 Cloud Firestore(무료)와 동기화를 시작한다.
+    preparePinHashes().then(function () { cloudInit(); });
 
     // 서비스 워커 (홈 화면에 추가/PWA 설치 지원)
     if ('serviceWorker' in navigator && location.protocol === 'https:') {

@@ -1,0 +1,112 @@
+rules_version = '2';
+// 포천초 씽씽체육 — Cloud Firestore 보안 규칙 (pocheon-pe · Spark 무료)
+// 학생 로그인(이메일) 없이 반·이름·4자리 비밀번호로 쓰는 학교용 앱이라
+// 읽기는 공개, 쓰기는 필드·크기 제한만 둔다. (상세 설명은 README 참고)
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // 앱 설정: 학년도 목록 · 학생 기본 연도 · 관리자 비밀번호 해시
+    match /config/app {
+      allow read: if true;
+      allow write: if request.resource.data.keys().hasOnly(['years', 'defaultYear', 'defaultYearExplicit', 'adminPinHash', 'updatedAt'])
+        && request.resource.data.years is list
+        && request.resource.data.years.size() <= 20
+        && request.resource.data.defaultYear is string
+        && request.resource.data.defaultYear.size() == 4
+        && request.resource.data.defaultYearExplicit is bool
+        && request.resource.data.adminPinHash is string
+        && request.resource.data.adminPinHash.size() <= 128;
+    }
+
+    match /years/{year} {
+      // 학년도 문서: 반 목록 · 교시 수 · 시간표 · 준비물
+      allow read: if true;
+      allow write: if year.matches('^[0-9]{4}$')
+        && request.resource.data.keys().hasOnly(['classes', 'periodCount', 'timetable', 'supplies', 'updatedAt'])
+        && request.resource.data.classes is list
+        && request.resource.data.classes.size() <= 100
+        && request.resource.data.periodCount is int
+        && request.resource.data.periodCount >= 1
+        && request.resource.data.periodCount <= 10
+        && request.resource.data.timetable is map
+        && request.resource.data.supplies is map;
+
+      // 학생 정보 (사진 400px JPEG, 비밀번호는 평문 대신 해시로 저장)
+      match /students/{sid} {
+        allow read: if true;
+        allow write: if year.matches('^[0-9]{4}$')
+          && sid.size() <= 40
+          && request.resource.data.keys().hasOnly(['id', 'year', 'classId', 'name', 'photo', 'phone', 'address', 'sns', 'pinHash', 'pinSalt', 'pin', 'createdAt', 'updatedAt'])
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 30
+          && request.resource.data.classId is string
+          && request.resource.data.classId.size() <= 10
+          && request.resource.data.photo is string
+          && request.resource.data.photo.size() <= 300000
+          && request.resource.data.phone is string
+          && request.resource.data.phone.size() <= 40
+          && request.resource.data.address is string
+          && request.resource.data.address.size() <= 200
+          && request.resource.data.sns is string
+          && request.resource.data.sns.size() <= 100
+          && request.resource.data.pinHash is string
+          && request.resource.data.pinHash.size() <= 128
+          && request.resource.data.pinSalt is string
+          && request.resource.data.pinSalt.size() <= 64
+          && request.resource.data.pin is string
+          && request.resource.data.pin.size() <= 4
+          && request.resource.data.createdAt is number;
+      }
+
+      // 선생님께 건의·요구사항 (+ 선생님 답변)
+      match /suggestions/{gid} {
+        allow read: if true;
+        allow write: if year.matches('^[0-9]{4}$')
+          && gid.size() <= 40
+          && request.resource.data.keys().hasOnly(['id', 'year', 'studentId', 'classId', 'className', 'name', 'category', 'message', 'read', 'reply', 'repliedAt', 'createdAt'])
+          && request.resource.data.message is string
+          && request.resource.data.message.size() > 0
+          && request.resource.data.message.size() <= 500
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 30
+          && request.resource.data.category is string
+          && request.resource.data.category.size() <= 20
+          && request.resource.data.className is string
+          && request.resource.data.className.size() <= 30
+          && request.resource.data.studentId is string
+          && request.resource.data.studentId.size() <= 40
+          && request.resource.data.read is bool
+          && request.resource.data.reply is string
+          && request.resource.data.reply.size() <= 1000
+          && request.resource.data.createdAt is number;
+      }
+
+      // 요즘 근황 사진 (+ 선생님 답글)
+      match /updates/{uid} {
+        allow read: if true;
+        allow write: if year.matches('^[0-9]{4}$')
+          && uid.size() <= 40
+          && request.resource.data.keys().hasOnly(['id', 'year', 'studentId', 'classId', 'className', 'name', 'photo', 'caption', 'reply', 'repliedAt', 'createdAt'])
+          && request.resource.data.photo is string
+          && request.resource.data.photo.size() > 0
+          && request.resource.data.photo.size() <= 300000
+          && request.resource.data.caption is string
+          && request.resource.data.caption.size() <= 120
+          && request.resource.data.reply is string
+          && request.resource.data.reply.size() <= 1000
+          && request.resource.data.name is string
+          && request.resource.data.name.size() <= 30
+          && request.resource.data.className is string
+          && request.resource.data.className.size() <= 30
+          && request.resource.data.studentId is string
+          && request.resource.data.studentId.size() <= 40
+          && request.resource.data.createdAt is number;
+      }
+    }
+
+    // 그 밖의 모든 경로는 접근 금지
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
