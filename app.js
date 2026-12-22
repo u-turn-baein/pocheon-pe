@@ -289,6 +289,38 @@
     return hashPin(pin, 'admin').then(function (h) { return !!h && h === target; });
   }
 
+  /* 박대인 선생님 로그인 유지(이 기기에서만) — 비밀번호 평문이 아니라 해시 값만 저장한다.
+     비밀번호가 바뀌면 해시가 달라져 자동으로 다시 로그인하게 된다. 다른 기기·학생 폰에는 영향 없음. */
+  function adminRememberHash() {
+    try { return localStorage.getItem(ADMIN_REMEMBER_KEY) || ''; } catch (e) { return ''; }
+  }
+  function saveAdminRemember(hash) {
+    try {
+      if (hash) localStorage.setItem(ADMIN_REMEMBER_KEY, String(hash));
+      else localStorage.removeItem(ADMIN_REMEMBER_KEY);
+    } catch (e) { /* ignore */ }
+  }
+  function adminRememberMatches() {
+    var saved = adminRememberHash();
+    return !!(saved && db.adminPinHash && saved === db.adminPinHash);
+  }
+  /* 저장된 해시와 현재 비밀번호 해시를 비교해 로그인 상태를 맞춘다. */
+  function syncAdminRemember() {
+    var before = adminLoggedIn;
+    if (adminLoggedIn && !adminRememberMatches()) {
+      adminLoggedIn = false;
+      revealedIds = {};
+      setMemorizeMode(false);
+      closeModal('#detail-modal');
+      closeModal('#edit-modal');
+    } else if (!adminLoggedIn && adminRememberMatches()) {
+      adminLoggedIn = true;
+    }
+    if (adminRememberHash() && !adminRememberMatches()) saveAdminRemember('');
+    if (before !== adminLoggedIn) renderTeacherArea();
+    return before !== adminLoggedIn;
+  }
+
   /* v10 이하에서 localStorage에 평문으로 있던 비밀번호를 해시로 바꾼다. */
   function preparePinHashes() {
     var jobs = [];
@@ -541,6 +573,7 @@
     if (json !== cloud.applied.config) {
       core.years.forEach(function (y) { ensureYear(y); });
       if (core.adminPinHash) db.adminPinHash = core.adminPinHash;
+      syncAdminRemember();
       if (core.defaultYearExplicit) { db.activeYear = core.defaultYear; db.defaultYearExplicit = true; }
       else { db.defaultYearExplicit = false; }
       cloud.applied.config = json;
@@ -758,6 +791,7 @@
 
   var EVENING_KEY = 'pocheon-pe-evening-v1';
   var TT_CLASS_KEY = 'pocheon-pe-tt-class';
+  var ADMIN_REMEMBER_KEY = 'pocheon_pe_admin_remember';
   var eveningIsPreview = false;
 
   var detailStudentId = null;
@@ -1873,6 +1907,7 @@
       hideError(errEl);
       $('#teacher-pin').value = '';
       adminLoggedIn = true;
+      saveAdminRemember(db.adminPinHash);
       adminView = 'faces';
       adminYear = activeStudentYear();
       adminFilter = 'all';
@@ -1885,6 +1920,7 @@
 
   function teacherLogout() {
     adminLoggedIn = false;
+    saveAdminRemember('');
     revealedIds = {};
     setMemorizeMode(false);
     closeModal('#detail-modal');
@@ -2687,6 +2723,7 @@
           return showError(errEl, '저장하지 못했어요. 다시 시도해 주세요.');
         }
 
+        saveAdminRemember(db.adminPinHash || '');
         hideError(errEl);
         $('#change-pin-form').reset();
         toast('관리자 비밀번호를 바꿨어요. 🔐');
@@ -2999,40 +3036,50 @@
     if (!table) return;
     table.textContent = '';
     var data = yd(adminYear);
+    var t = todayInfo();
 
     var thead = document.createElement('thead');
     var hr = document.createElement('tr');
     var corner = document.createElement('th');
     corner.className = 'tt-corner';
-    corner.textContent = '교시';
+    corner.textContent = '요일';
     hr.appendChild(corner);
-    DAYS.forEach(function (d) {
-      var th = document.createElement('th');
-      th.textContent = d.short;
-      hr.appendChild(th);
-    });
+    for (var hp = 0; hp < data.periodCount; hp++) {
+      var hth = document.createElement('th');
+      hth.textContent = (hp + 1) + '교시';
+      hr.appendChild(hth);
+    }
     thead.appendChild(hr);
     table.appendChild(thead);
 
     var tbody = document.createElement('tbody');
-    for (var p = 0; p < data.periodCount; p++) {
-      (function (periodIdx) {
-        var tr = document.createElement('tr');
-        var pth = document.createElement('th');
-        pth.className = 'tt-period';
-        pth.textContent = (periodIdx + 1) + '교시';
-        tr.appendChild(pth);
-        DAYS.forEach(function (d) {
-          var arr = data.timetable[d.key] || [];
-          var classId = arr[periodIdx] || '';
+    DAYS.forEach(function (d) {
+      var isToday = t.isSchoolDay && t.day.key === d.key;
+      var tr = document.createElement('tr');
+      if (isToday) tr.className = 'is-today';
+      var dayTh = document.createElement('th');
+      dayTh.className = 'tt-day';
+      dayTh.textContent = d.short;
+      if (isToday) {
+        var mark = document.createElement('span');
+        mark.className = 'today-mark';
+        mark.textContent = '오늘';
+        dayTh.appendChild(mark);
+      }
+      tr.appendChild(dayTh);
+
+      var arr = data.timetable[d.key] || [];
+      for (var periodIdx = 0; periodIdx < data.periodCount; periodIdx++) {
+        (function (dayKey, dayInfo, pIdx) {
+          var classId = arr[pIdx] || '';
           var c = classId ? findClass(adminYear, classId) : null;
           var td = document.createElement('td');
           var btn = document.createElement('button');
           btn.type = 'button';
-          var supply = slotSupply(d.key, periodIdx, adminYear);
+          var supply = slotSupply(dayKey, pIdx, adminYear);
           btn.className = 'tt-cell-btn' + (c ? ' has-class' : '');
-          btn.dataset.day = d.key;
-          btn.dataset.period = String(periodIdx);
+          btn.dataset.day = dayKey;
+          btn.dataset.period = String(pIdx);
           var mainSpan = document.createElement('span');
           mainSpan.className = 'tt-cell-main';
           mainSpan.textContent = c ? shortClassLabel(c) : '–';
@@ -3043,14 +3090,14 @@
             noteSpan.textContent = '🎒';
             btn.appendChild(noteSpan);
           }
-          btn.setAttribute('aria-label', adminYear + '년 ' + d.label + ' ' + (periodIdx + 1) + '교시 ' + (c ? classLabel(c) + (supply ? ' 준비물 ' + supply : '') : '수업 없음') + ' — 눌러서 바꾸기');
-          btn.addEventListener('click', function () { openTtPicker(d.key, periodIdx); });
+          btn.setAttribute('aria-label', adminYear + '년 ' + dayInfo.label + ' ' + (pIdx + 1) + '교시 ' + (c ? classLabel(c) + (supply ? ' 준비물 ' + supply : '') : '수업 없음') + ' — 눌러서 바꾸기');
+          btn.addEventListener('click', function () { openTtPicker(dayKey, pIdx); });
           td.appendChild(btn);
           tr.appendChild(td);
-        });
-        tbody.appendChild(tr);
-      })(p);
-    }
+        })(d.key, d, periodIdx);
+      }
+      tbody.appendChild(tr);
+    });
     table.appendChild(tbody);
 
     var addBtn = $('#tt-add-period');
@@ -3690,10 +3737,12 @@
 
     // 다른 탭에서 데이터가 바뀌면 새로 읽기
     window.addEventListener('storage', function (e) {
+      if (e.key === ADMIN_REMEMBER_KEY) { syncAdminRemember(); return; }
       if (e.key !== STORAGE_KEY) return;
       db = loadDb();
       refreshClassUIs();
       if (myStudentId) renderMyInfoView();
+      syncAdminRemember();
       if (adminLoggedIn) renderTeacherArea();
     });
   }
@@ -3713,6 +3762,10 @@
       var savedClass = localStorage.getItem(TT_CLASS_KEY);
       if (savedClass && findClass(studentYear, savedClass)) ttClassId = savedClass;
     } catch (e) { /* ignore */ }
+
+    // 이 기기에서 박대인 선생님으로 로그인한 적이 있고 비밀번호 해시가 그대로면 다시 묻지 않는다.
+    adminLoggedIn = adminRememberMatches();
+    if (adminRememberHash() && !adminLoggedIn) saveAdminRemember('');
 
     refreshClassUIs();
     renderTeacherArea();
