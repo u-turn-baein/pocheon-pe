@@ -9,6 +9,12 @@
   var MAX_PHOTO_DIM = 400;
   var PHOTO_QUALITY = 0.82;
   var MAX_PERIODS = 10;
+  var BASE_YEARS = ['2026', '2027'];
+  var MIN_YEAR = 2020;
+  var MAX_YEAR = 2100;
+  var SUGGEST_CATEGORIES = ['체육 종목', '준비물', '불편한 점', '기타'];
+  var SUGGEST_MAX = 500;
+  var UPDATE_CAPTION_MAX = 120;
   var DAYS = [
     { key: 'mon', label: '월요일', short: '월' },
     { key: 'tue', label: '화요일', short: '화' },
@@ -38,12 +44,143 @@
     return tt;
   }
 
-  function defaultDb() {
+  function currentCalendarYear() { return String(new Date().getFullYear()); }
+
+  function defaultYearData() {
     var classes = [];
     for (var n = 1; n <= 6; n++) classes.push({ id: '5-' + n, grade: 5, classNo: n });
     return {
-      classes: classes, students: [], adminPin: '1234',
+      classes: classes, students: [], suggestions: [], updates: [],
       periodCount: 6, timetable: emptyTimetable(6), supplies: emptyTimetable(6)
+    };
+  }
+
+  function ensureYearIn(years, year) {
+    var y = String(year);
+    if (!years[y]) years[y] = defaultYearData();
+    return years[y];
+  }
+
+  function defaultDb() {
+    var years = {};
+    BASE_YEARS.concat([currentCalendarYear()]).forEach(function (y) { ensureYearIn(years, y); });
+    return { adminPin: '1234', activeYear: currentCalendarYear(), years: years };
+  }
+
+  /* 연도 하나의 데이터를 정리한다.
+     v5 이하에서 넘어온 최상위 데이터(연도 없음)는 2026학년도로 이전된다. */
+  function normalizeYearData(parsed, year) {
+    var src = (parsed && typeof parsed === 'object') ? parsed : {};
+
+    var seen = {};
+    var classes = Array.isArray(src.classes)
+      ? src.classes
+          .filter(function (c) {
+            return c && Number.isInteger(c.grade) && Number.isInteger(c.classNo) &&
+              c.grade >= 1 && c.grade <= 6 && c.classNo >= 1 && c.classNo <= 30;
+          })
+          .map(function (c) {
+            return { id: c.grade + '-' + c.classNo, grade: c.grade, classNo: c.classNo };
+          })
+          .filter(function (c) {
+            if (seen[c.id]) return false;
+            seen[c.id] = true;
+            return true;
+          })
+      : defaultYearData().classes;
+    if (!classes.length) classes = defaultYearData().classes;
+
+    var students = Array.isArray(src.students)
+      ? src.students
+          .filter(function (s) { return s && typeof s.name === 'string' && s.name; })
+          .map(function (s) {
+            return {
+              id: String(s.id || makeId()),
+              year: year,
+              classId: String(s.classId || ''),
+              name: String(s.name),
+              photo: typeof s.photo === 'string' ? s.photo : '',
+              phone: typeof s.phone === 'string' ? s.phone : '',
+              address: typeof s.address === 'string' ? s.address : '',
+              pin: /^\d{4}$/.test(String(s.pin)) ? String(s.pin) : '0000',
+              createdAt: s.createdAt || Date.now(),
+              updatedAt: s.updatedAt || Date.now()
+            };
+          })
+      : [];
+
+    var suggestions = Array.isArray(src.suggestions)
+      ? src.suggestions
+          .filter(function (g) { return g && typeof g.message === 'string' && g.message.trim(); })
+          .map(function (g) {
+            var cat = (typeof g.category === 'string' && SUGGEST_CATEGORIES.indexOf(g.category) !== -1) ? g.category : '';
+            return {
+              id: String(g.id || makeId()),
+              year: year,
+              studentId: String(g.studentId || ''),
+              classId: typeof g.classId === 'string' ? g.classId : '',
+              className: typeof g.className === 'string' ? g.className : '',
+              name: typeof g.name === 'string' ? g.name.slice(0, 20) : '',
+              category: cat,
+              message: g.message.trim().slice(0, SUGGEST_MAX),
+              createdAt: g.createdAt || Date.now(),
+              read: !!g.read,
+              reply: typeof g.reply === 'string' ? g.reply.slice(0, 1000) : '',
+              repliedAt: g.repliedAt || 0
+            };
+          })
+      : [];
+
+    var updates = Array.isArray(src.updates)
+      ? src.updates
+          .filter(function (u) { return u && (typeof u.photo === 'string' && u.photo); })
+          .map(function (u) {
+            return {
+              id: String(u.id || makeId()),
+              year: year,
+              studentId: String(u.studentId || ''),
+              classId: typeof u.classId === 'string' ? u.classId : '',
+              className: typeof u.className === 'string' ? u.className : '',
+              name: typeof u.name === 'string' ? u.name.slice(0, 20) : '',
+              photo: u.photo,
+              caption: typeof u.caption === 'string' ? u.caption.trim().slice(0, UPDATE_CAPTION_MAX) : '',
+              createdAt: u.createdAt || Date.now(),
+              reply: typeof u.reply === 'string' ? u.reply.slice(0, 1000) : '',
+              repliedAt: u.repliedAt || 0
+            };
+          })
+      : [];
+
+    var periodCount = (Number.isInteger(src.periodCount) && src.periodCount >= 1 && src.periodCount <= MAX_PERIODS)
+      ? src.periodCount : 6;
+    var timetable = emptyTimetable(periodCount);
+    var supplies = emptyTimetable(periodCount);
+    var classIds = {};
+    classes.forEach(function (c) { classIds[c.id] = true; });
+    if (src.timetable && typeof src.timetable === 'object') {
+      DAYS.forEach(function (d) {
+        var arr = src.timetable[d.key];
+        if (!Array.isArray(arr)) return;
+        for (var p = 0; p < periodCount; p++) {
+          var v = arr[p];
+          timetable[d.key][p] = (typeof v === 'string' && classIds[v]) ? v : '';
+        }
+      });
+    }
+    if (src.supplies && typeof src.supplies === 'object') {
+      DAYS.forEach(function (d) {
+        var arr = src.supplies[d.key];
+        if (!Array.isArray(arr)) return;
+        for (var p = 0; p < periodCount; p++) {
+          var sv = arr[p];
+          supplies[d.key][p] = (timetable[d.key][p] && typeof sv === 'string') ? sv.trim().slice(0, 80) : '';
+        }
+      });
+    }
+
+    return {
+      classes: classes, students: students, suggestions: suggestions, updates: updates,
+      periodCount: periodCount, timetable: timetable, supplies: supplies
     };
   }
 
@@ -54,74 +191,25 @@
       var parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== 'object') return defaultDb();
 
-      var seen = {};
-      var classes = Array.isArray(parsed.classes)
-        ? parsed.classes
-            .filter(function (c) {
-              return c && Number.isInteger(c.grade) && Number.isInteger(c.classNo) &&
-                c.grade >= 1 && c.grade <= 6 && c.classNo >= 1 && c.classNo <= 30;
-            })
-            .map(function (c) {
-              return { id: c.grade + '-' + c.classNo, grade: c.grade, classNo: c.classNo };
-            })
-            .filter(function (c) {
-              if (seen[c.id]) return false;
-              seen[c.id] = true;
-              return true;
-            })
-        : defaultDb().classes;
-
-      var students = Array.isArray(parsed.students)
-        ? parsed.students
-            .filter(function (s) { return s && typeof s.name === 'string' && s.name; })
-            .map(function (s) {
-              return {
-                id: String(s.id || makeId()),
-                classId: String(s.classId || ''),
-                name: String(s.name),
-                photo: typeof s.photo === 'string' ? s.photo : '',
-                phone: typeof s.phone === 'string' ? s.phone : '',
-                address: typeof s.address === 'string' ? s.address : '',
-                pin: /^\d{4}$/.test(String(s.pin)) ? String(s.pin) : '0000',
-                createdAt: s.createdAt || Date.now(),
-                updatedAt: s.updatedAt || Date.now()
-              };
-            })
-        : [];
-
       var adminPin = /^\d{4,8}$/.test(String(parsed.adminPin)) ? String(parsed.adminPin) : '1234';
+      var years = {};
 
-      var periodCount = (Number.isInteger(parsed.periodCount) && parsed.periodCount >= 1 && parsed.periodCount <= MAX_PERIODS)
-        ? parsed.periodCount : 6;
-      var timetable = emptyTimetable(periodCount);
-      var supplies = emptyTimetable(periodCount);
-      var classIds = {};
-      classes.forEach(function (c) { classIds[c.id] = true; });
-      if (parsed.timetable && typeof parsed.timetable === 'object') {
-        DAYS.forEach(function (d) {
-          var arr = parsed.timetable[d.key];
-          if (!Array.isArray(arr)) return;
-          for (var p = 0; p < periodCount; p++) {
-            var v = arr[p];
-            timetable[d.key][p] = (typeof v === 'string' && classIds[v]) ? v : '';
-          }
+      if (parsed.years && typeof parsed.years === 'object' && !Array.isArray(parsed.years)) {
+        Object.keys(parsed.years).forEach(function (y) {
+          if (!/^\d{4}$/.test(String(y))) return;
+          years[String(y)] = normalizeYearData(parsed.years[y], String(y));
         });
-      }
-      if (parsed.supplies && typeof parsed.supplies === 'object') {
-        DAYS.forEach(function (d) {
-          var arr = parsed.supplies[d.key];
-          if (!Array.isArray(arr)) return;
-          for (var p = 0; p < periodCount; p++) {
-            var sv = arr[p];
-            supplies[d.key][p] = (timetable[d.key][p] && typeof sv === 'string') ? sv.trim().slice(0, 80) : '';
-          }
-        });
+      } else {
+        // v5 이하 데이터: 연도 정보가 없으므로 기존 기록 전부를 2026학년도로 이전
+        years['2026'] = normalizeYearData(parsed, '2026');
       }
 
-      return {
-        classes: classes, students: students, adminPin: adminPin,
-        periodCount: periodCount, timetable: timetable, supplies: supplies
-      };
+      BASE_YEARS.concat([currentCalendarYear()]).forEach(function (y) { ensureYearIn(years, y); });
+
+      var activeYear = /^\d{4}$/.test(String(parsed.activeYear)) ? String(parsed.activeYear) : currentCalendarYear();
+      ensureYearIn(years, activeYear);
+
+      return { adminPin: adminPin, activeYear: activeYear, years: years };
     } catch (e) {
       return defaultDb();
     }
@@ -138,36 +226,83 @@
     }
   }
 
-  function findClass(id) {
-    for (var i = 0; i < db.classes.length; i++) if (db.classes[i].id === id) return db.classes[i];
+  /* ---------- 학년도별 데이터 접근 ---------- */
+  function ensureYear(year) {
+    var y = String(year);
+    if (!db.years[y]) db.years[y] = defaultYearData();
+    return db.years[y];
+  }
+
+  function yd(year) {
+    return ensureYear(year || studentYear);
+  }
+
+  function yearList() {
+    return Object.keys(db.years).filter(function (y) { return /^\d{4}$/.test(y); }).sort();
+  }
+
+  function suggestionsOfYear(year) {
+    var list = yd(year).suggestions || [];
+    return list.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+  }
+
+  function unreadSuggestionCount(year) {
+    return (yd(year).suggestions || []).filter(function (g) { return !g.read; }).length;
+  }
+
+  function suggestionsOfStudent(year, studentId) {
+    if (!studentId) return [];
+    return suggestionsOfYear(year).filter(function (g) { return g.studentId === studentId; });
+  }
+
+  function updatesOfYear(year) {
+    var list = yd(year).updates || [];
+    return list.slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+  }
+
+  function updatesOfStudent(year, studentId) {
+    if (!studentId) return [];
+    return updatesOfYear(year).filter(function (u) { return u.studentId === studentId; });
+  }
+
+  function findClass(year, id) {
+    var list = yd(year).classes;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
 
-  function sortedClasses() {
-    return db.classes.slice().sort(function (a, b) {
+  function sortedClasses(year) {
+    return yd(year).classes.slice().sort(function (a, b) {
       return a.grade - b.grade || a.classNo - b.classNo;
     });
   }
 
-  function studentsInClass(classId) {
-    return db.students.filter(function (s) { return s.classId === classId; });
+  function studentsInClass(year, classId) {
+    return yd(year).students.filter(function (s) { return s.classId === classId; });
   }
 
-  function classLabelById(id) {
-    var c = findClass(id);
+  function classLabelById(year, id) {
+    var c = findClass(year, id);
     return c ? classLabel(c) : '반 미지정';
   }
 
-  function findStudent(id) {
-    for (var i = 0; i < db.students.length; i++) if (db.students[i].id === id) return db.students[i];
+  function findStudent(year, id) {
+    var list = yd(year).students;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
     return null;
   }
 
   /* ---------- 상태 ---------- */
   var activeTab = 'register';
 
+  var studentYear = String(db.activeYear);   // 학생 화면(등록·내 정보·시간표·건의)에서 고른 학년도
+  var adminYear = String(db.activeYear);     // 박대인 선생님 화면에서 보고 있는 학년도
+
   var registerClassId = null;
   var registerPhoto = '';
+  var suggestCategory = '';
+  var myUpdatePhoto = '';
+  var deferredInstallPrompt = null;
 
   var myClassId = null;
   var myStudentId = null;      // 지금 로그인해서 보고 있는 학생 id
@@ -338,15 +473,72 @@
     }
   }
 
-  /* ---------- 반 칩 렌더 ---------- */
-  function renderClassChips(container, selectedId, onPick) {
+  /* ---------- 학년도 칩 렌더 ---------- */
+  function renderYearChips(container, selectedYear, onPick, opts) {
     if (!container) return;
     container.textContent = '';
-    var classes = sortedClasses();
+    yearList().forEach(function (y) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip year-pill' + (y === selectedYear ? ' is-active' : '');
+      btn.dataset.year = y;
+      btn.setAttribute('aria-pressed', y === selectedYear ? 'true' : 'false');
+      var label = document.createElement('span');
+      label.textContent = y + '년';
+      btn.appendChild(label);
+      if (opts && opts.counts) {
+        var cnt = document.createElement('span');
+        cnt.className = 'chip-count';
+        cnt.textContent = yd(y).students.length + '명';
+        btn.appendChild(cnt);
+      }
+      if (opts && opts.showDefault && y === String(db.activeYear)) {
+        var star = document.createElement('span');
+        star.className = 'year-default-tag';
+        star.textContent = '기본';
+        btn.appendChild(star);
+      }
+      btn.addEventListener('click', function () { onPick(y); });
+      container.appendChild(btn);
+    });
+    if (opts && opts.addButton) {
+      var add = document.createElement('button');
+      add.type = 'button';
+      add.className = 'chip year-add-pill';
+      add.textContent = '＋ 연도 추가';
+      add.addEventListener('click', opts.addButton);
+      container.appendChild(add);
+    }
+  }
+
+  function paintStudentYearChips() {
+    renderYearChips($('#register-year-chips'), studentYear, pickStudentYear, { counts: false });
+    renderYearChips($('#myinfo-year-chips'), studentYear, pickStudentYear, { counts: false });
+    renderYearChips($('#timetable-year-chips'), studentYear, pickStudentYear, { counts: false });
+  }
+
+  function pickStudentYear(y) {
+    if (!db.years[y]) ensureYear(y);
+    if (studentYear === y) return;
+    studentYear = y;
+    if (registerClassId && !findClass(studentYear, registerClassId)) registerClassId = null;
+    if (myClassId && !findClass(studentYear, myClassId)) myClassId = null;
+    if (myEditClassId && !findClass(studentYear, myEditClassId)) myEditClassId = null;
+    hideError($('#register-error'));
+    hideError($('#myinfo-error'));
+    paintStudentYearChips();
+    refreshClassUIs();
+  }
+
+  /* ---------- 반 칩 렌더 ---------- */
+  function renderClassChips(container, year, selectedId, onPick) {
+    if (!container) return;
+    container.textContent = '';
+    var classes = sortedClasses(year);
     if (!classes.length) {
       var p = document.createElement('p');
       p.className = 'hint';
-      p.textContent = '등록된 반이 없어요. 박대인 선생님 화면의 ‘반 설정 관리’에서 반을 추가해 주세요.';
+      p.textContent = '이 학년도에 등록된 반이 없어요. 박대인 선생님 화면의 ‘반 설정’에서 반을 추가해 주세요.';
       container.appendChild(p);
       return;
     }
@@ -363,7 +555,7 @@
   }
 
   function paintRegisterClasses() {
-    renderClassChips($('#register-class-chips'), registerClassId, function (id) {
+    renderClassChips($('#register-class-chips'), studentYear, registerClassId, function (id) {
       registerClassId = id;
       hideError($('#register-error'));
       paintRegisterClasses();
@@ -371,7 +563,7 @@
   }
 
   function paintMyinfoClasses() {
-    renderClassChips($('#myinfo-class-chips'), myClassId, function (id) {
+    renderClassChips($('#myinfo-class-chips'), studentYear, myClassId, function (id) {
       myClassId = id;
       hideError($('#myinfo-error'));
       paintMyinfoClasses();
@@ -379,7 +571,7 @@
   }
 
   function paintMyEditClasses() {
-    renderClassChips($('#myedit-class-chips'), myEditClassId, function (id) {
+    renderClassChips($('#myedit-class-chips'), studentYear, myEditClassId, function (id) {
       myEditClassId = id;
       hideError($('#myedit-error'));
       paintMyEditClasses();
@@ -391,20 +583,20 @@
     if (!sel) return;
     var current = sel.value;
     sel.textContent = '';
-    sortedClasses().forEach(function (c) {
+    sortedClasses(adminYear).forEach(function (c) {
       var opt = document.createElement('option');
       opt.value = c.id;
       opt.textContent = classLabel(c);
       sel.appendChild(opt);
     });
-    if (current && findClass(current)) sel.value = current;
+    if (current && findClass(adminYear, current)) sel.value = current;
   }
 
   /* ---------- 탭 ---------- */
   function switchTab(tab) {
     if (activeTab === 'myinfo' && tab !== 'myinfo') {
-      var viewed = findStudent(myStudentId);
-      if (viewed && findClass(viewed.classId)) { ttClassId = viewed.classId; persistTtClass(); }
+      var viewed = findStudent(studentYear, myStudentId);
+      if (viewed && findClass(studentYear, viewed.classId)) { ttClassId = viewed.classId; persistTtClass(); }
       closeMyInfo();
     }
     activeTab = tab;
@@ -424,6 +616,7 @@
     var headerTeacher = $('#header-teacher-btn');
     if (headerTeacher) headerTeacher.classList.toggle('is-active', tab === 'teacher');
 
+    if (tab === 'register' || tab === 'myinfo') paintStudentYearChips();
     if (tab === 'teacher') renderTeacherArea();
     if (tab === 'timetable') renderStudentTimetable();
     window.scrollTo(0, 0);
@@ -439,22 +632,24 @@
     var phone = $('#register-phone').value.trim();
     var address = $('#register-address').value.trim();
     var pin = $('#register-pin').value.trim();
+    var data = yd(studentYear);
 
-    if (!registerClassId || !findClass(registerClassId)) {
-      return showError(errEl, '반을 선택해 주세요.');
+    if (!registerClassId || !findClass(studentYear, registerClassId)) {
+      return showError(errEl, studentYear + '년 학년도의 반을 선택해 주세요.');
     }
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
     if (!/^\d{4}$/.test(pin)) return showError(errEl, '비밀번호는 숫자 4자리로 정해 주세요.');
 
-    var dup = db.students.some(function (s) {
+    var dup = data.students.some(function (s) {
       return s.classId === registerClassId && s.name === name;
     });
     if (dup) {
-      return showError(errEl, '같은 반에 같은 이름이 이미 등록되어 있어요. ‘내 정보 확인’ 탭에서 비밀번호로 확인해 주세요.');
+      return showError(errEl, studentYear + '년 같은 반에 같은 이름이 이미 등록되어 있어요. ‘내 정보 확인’ 탭에서 비밀번호로 확인해 주세요.');
     }
 
     var stu = {
       id: makeId(),
+      year: studentYear,
       classId: registerClassId,
       name: name,
       photo: registerPhoto,
@@ -464,9 +659,9 @@
       createdAt: Date.now(),
       updatedAt: Date.now()
     };
-    db.students.push(stu);
+    data.students.push(stu);
     if (!persist()) {
-      db.students.pop();
+      data.students.pop();
       return showError(errEl, '저장 공간이 부족해 저장하지 못했어요. 사진을 줄여서 다시 시도해 주세요.');
     }
 
@@ -476,8 +671,8 @@
     renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
     $('#register-photo-remove').hidden = true;
 
-    toast('등록 완료! ' + name + ' 학생의 정보가 저장됐어요 🎉');
-    if (adminLoggedIn) { renderAdminFilter(); renderStudentGrid(); renderClassManageList(); }
+    toast('등록 완료! ' + studentYear + '년 · ' + name + ' 학생의 정보가 저장됐어요 🎉');
+    if (adminLoggedIn) { renderAdminYearBar(); renderAdminFilter(); renderStudentGrid(); renderClassManageList(); }
     var nameInput = $('#register-name');
     if (nameInput) nameInput.focus();
   }
@@ -490,18 +685,19 @@
     var errEl = $('#myinfo-error');
     var name = $('#myinfo-name').value.trim().replace(/\s+/g, ' ');
     var pin = $('#myinfo-pin').value.trim();
+    var data = yd(studentYear);
 
-    if (!myClassId || !findClass(myClassId)) return showError(errEl, '반을 선택해 주세요.');
+    if (!myClassId || !findClass(studentYear, myClassId)) return showError(errEl, studentYear + '년 학년도의 반을 선택해 주세요.');
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
     if (!/^\d{4}$/.test(pin)) return showError(errEl, '비밀번호 4자리를 입력해 주세요.');
 
     var stu = null;
-    for (var i = 0; i < db.students.length; i++) {
-      var s = db.students[i];
+    for (var i = 0; i < data.students.length; i++) {
+      var s = data.students[i];
       if (s.classId === myClassId && s.name === name && s.pin === pin) { stu = s; break; }
     }
     if (!stu) {
-      return showError(errEl, '입력한 정보와 일치하는 학생을 찾지 못했어요. 반, 이름, 비밀번호를 다시 확인해 주세요.');
+      return showError(errEl, studentYear + '년 학년도에서 입력한 정보와 일치하는 학생을 찾지 못했어요. 학년도, 반, 이름, 비밀번호를 다시 확인해 주세요.');
     }
 
     hideError(errEl);
@@ -511,23 +707,38 @@
     $('#myinfo-login-card').hidden = true;
     $('#myinfo-edit-card').hidden = true;
     $('#myinfo-view-card').hidden = false;
+    suggestCategory = '';
+    var msg = $('#suggest-message');
+    if (msg) msg.value = '';
+    updateSuggestCounter();
+    hideError($('#suggest-error'));
+    myUpdatePhoto = '';
+    var cap = $('#myupdate-caption');
+    if (cap) cap.value = '';
+    renderPhotoBox($('#myupdate-photo-preview'), '', '근황 사진', '📸');
+    var rm = $('#myupdate-photo-remove');
+    if (rm) rm.hidden = true;
+    hideError($('#myupdate-error'));
     renderMyInfoView();
     window.scrollTo(0, 0);
-    maybeAutoEveningStudent(stu.classId);
+    maybeAutoEveningStudent(stu.classId, studentYear);
   }
 
   function renderMyInfoView() {
-    var stu = findStudent(myStudentId);
+    var stu = findStudent(studentYear, myStudentId);
     if (!stu) { closeMyInfo(); return; }
-    $('#myinfo-class-badge').textContent = classLabelById(stu.classId);
+    $('#myinfo-class-badge').textContent = studentYear + '년 · ' + classLabelById(studentYear, stu.classId);
     $('#myinfo-view-name').textContent = stu.name;
     $('#myinfo-phone').textContent = stu.phone || '입력하지 않았어요';
     $('#myinfo-address').textContent = stu.address || '입력하지 않았어요';
     renderPhotoBox($('#myinfo-photo-box'), stu.photo, stu.name + ' 사진', '🙂');
+    paintSuggestCategoryChips();
+    renderStudentSuggestions();
+    renderStudentUpdates();
   }
 
   function openMyEdit() {
-    var stu = findStudent(myStudentId);
+    var stu = findStudent(studentYear, myStudentId);
     if (!stu) { closeMyInfo(); return; }
     myEditClassId = stu.classId;
     myEditPhoto = stu.photo || '';
@@ -549,17 +760,18 @@
 
   function onMyEditSubmit(e) {
     e.preventDefault();
-    var stu = findStudent(myStudentId);
+    var stu = findStudent(studentYear, myStudentId);
     if (!stu) { closeMyInfo(); return; }
     var errEl = $('#myedit-error');
     var name = $('#myedit-name').value.trim().replace(/\s+/g, ' ');
     var phone = $('#myedit-phone').value.trim();
     var address = $('#myedit-address').value.trim();
     var newPin = $('#myedit-pin').value.trim();
+    var data = yd(studentYear);
 
-    if (!myEditClassId || !findClass(myEditClassId)) return showError(errEl, '반을 선택해 주세요.');
+    if (!myEditClassId || !findClass(studentYear, myEditClassId)) return showError(errEl, '반을 선택해 주세요.');
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
-    var dup = db.students.some(function (s) {
+    var dup = data.students.some(function (s) {
       return s.id !== stu.id && s.classId === myEditClassId && s.name === name;
     });
     if (dup) return showError(errEl, '그 반에 같은 이름이 이미 있어요. 반이나 이름을 다시 확인해 주세요.');
@@ -587,7 +799,7 @@
     renderMyInfoView();
     paintMyinfoClasses();
     toast('수정 완료! 내 정보가 바뀌었어요 ✨');
-    if (adminLoggedIn) { renderAdminFilter(); renderStudentGrid(); renderClassManageList(); }
+    if (adminLoggedIn) { renderAdminYearBar(); renderAdminFilter(); renderStudentGrid(); renderClassManageList(); renderAdminSuggestions(); }
   }
 
   function closeMyInfo() {
@@ -601,8 +813,451 @@
   }
 
   /* =========================================================
+     내 정보 확인 화면 — 선생님께 건의·요구사항
+     (본인 확인을 마친 학생만, 자기 기록에만 남긴다. 다른 학생 건의는 보이지 않음)
+     ========================================================= */
+  function paintSuggestCategoryChips() {
+    var box = $('#suggest-category-chips');
+    if (!box) return;
+    box.textContent = '';
+    SUGGEST_CATEGORIES.forEach(function (cat) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip' + (suggestCategory === cat ? ' is-active' : '');
+      btn.textContent = cat;
+      btn.dataset.category = cat;
+      btn.setAttribute('aria-pressed', suggestCategory === cat ? 'true' : 'false');
+      btn.addEventListener('click', function () {
+        suggestCategory = (suggestCategory === cat) ? '' : cat;
+        paintSuggestCategoryChips();
+      });
+      box.appendChild(btn);
+    });
+  }
+
+  function updateSuggestCounter() {
+    var msg = $('#suggest-message');
+    var counter = $('#suggest-counter');
+    if (!msg || !counter) return;
+    counter.textContent = msg.value.length + ' / ' + SUGGEST_MAX + '자';
+  }
+
+  function onSuggestSubmit(e) {
+    e.preventDefault();
+    var errEl = $('#suggest-error');
+    var stu = findStudent(studentYear, myStudentId);
+    if (!stu) { closeMyInfo(); return; }
+    var msgEl = $('#suggest-message');
+    var text = msgEl.value.trim();
+    if (!text) return showError(errEl, '선생님께 하고 싶은 말을 적어 주세요.');
+    if (text.length > SUGGEST_MAX) return showError(errEl, SUGGEST_MAX + '자까지 적을 수 있어요.');
+
+    var data = yd(studentYear);
+    var item = {
+      id: makeId(),
+      year: studentYear,
+      studentId: stu.id,
+      classId: stu.classId,
+      className: classLabelById(studentYear, stu.classId),
+      name: stu.name,
+      category: suggestCategory || '',
+      message: text.slice(0, SUGGEST_MAX),
+      createdAt: Date.now(),
+      read: false,
+      reply: '',
+      repliedAt: 0
+    };
+    data.suggestions.push(item);
+    if (!persist()) {
+      data.suggestions.pop();
+      return showError(errEl, '저장 공간이 부족해 보내지 못했어요. 내용을 조금 줄여서 다시 시도해 주세요.');
+    }
+
+    hideError(errEl);
+    msgEl.value = '';
+    suggestCategory = '';
+    updateSuggestCounter();
+    paintSuggestCategoryChips();
+    renderStudentSuggestions();
+    toast('선생님께 잘 전했어요! 소중한 말 고마워요 💌');
+    if (adminLoggedIn) { renderAdminYearBar(); if (adminView === 'suggest') renderAdminSuggestions(); }
+  }
+
+  function formatDateTime(ts) {
+    var d = new Date(ts || Date.now());
+    var mm = String(d.getMonth() + 1);
+    var dd = String(d.getDate());
+    var hh = String(d.getHours());
+    var mi = String(d.getMinutes());
+    function pad(x) { return x.length < 2 ? '0' + x : x; }
+    return d.getFullYear() + '.' + pad(mm) + '.' + pad(dd) + ' ' + pad(hh) + ':' + pad(mi);
+  }
+
+  function suggestionStatus(g) {
+    if (g.reply) return { key: 'replied', label: '답변 완료' };
+    if (g.read) return { key: 'read', label: '선생님 확인 완료' };
+    return { key: 'wait', label: '선생님 확인 대기' };
+  }
+
+  function renderStudentSuggestions() {
+    var listEl = $('#my-suggest-list');
+    var emptyEl = $('#my-suggest-empty');
+    var countEl = $('#my-suggest-count');
+    if (!listEl) return;
+    var stu = findStudent(studentYear, myStudentId);
+    var mine = stu ? suggestionsOfStudent(studentYear, stu.id) : [];
+    listEl.textContent = '';
+    if (countEl) countEl.textContent = mine.length + '건';
+    if (emptyEl) emptyEl.hidden = mine.length > 0;
+    if (!mine.length) return;
+
+    mine.forEach(function (g) {
+      var card = document.createElement('article');
+      card.className = 'suggest-card my-suggest-card';
+      card.dataset.suggestId = g.id;
+
+      var top = document.createElement('div');
+      top.className = 'suggest-card-top';
+      var status = suggestionStatus(g);
+      var badge = document.createElement('span');
+      badge.className = 'suggest-status is-' + status.key;
+      badge.textContent = status.label;
+      top.appendChild(badge);
+      if (g.category) {
+        var cat = document.createElement('span');
+        cat.className = 'suggest-cat-tag';
+        cat.textContent = g.category;
+        top.appendChild(cat);
+      }
+      var date = document.createElement('span');
+      date.className = 'suggest-date';
+      date.textContent = formatDateTime(g.createdAt);
+      top.appendChild(date);
+      card.appendChild(top);
+
+      var body = document.createElement('p');
+      body.className = 'suggest-body';
+      body.textContent = g.message;
+      card.appendChild(body);
+
+      if (g.reply) {
+        var reply = document.createElement('div');
+        reply.className = 'suggest-reply';
+        var head = document.createElement('div');
+        head.className = 'suggest-reply-head';
+        var avatar = document.createElement('img');
+        avatar.src = 'teacher.jpg?v=4';
+        avatar.alt = '박대인 선생님';
+        avatar.className = 'suggest-reply-avatar';
+        head.appendChild(avatar);
+        var who = document.createElement('div');
+        who.className = 'suggest-reply-who';
+        var name = document.createElement('div');
+        name.className = 'suggest-reply-name';
+        name.textContent = '박대인 선생님 답변';
+        var when = document.createElement('div');
+        when.className = 'suggest-reply-date';
+        when.textContent = formatDateTime(g.repliedAt || g.createdAt);
+        who.appendChild(name);
+        who.appendChild(when);
+        head.appendChild(who);
+        reply.appendChild(head);
+        var rtext = document.createElement('p');
+        rtext.className = 'suggest-reply-text';
+        rtext.textContent = g.reply;
+        reply.appendChild(rtext);
+        card.appendChild(reply);
+      }
+
+      listEl.appendChild(card);
+    });
+  }
+
+  /* =========================================================
+     내 정보 확인 화면 — 📸 요즘 근황 사진 올리기
+     (졸업 후에도 자기 기록에 근황을 남긴다. 자기 근황만 보임)
+     ========================================================= */
+  function onUpdateSubmit(e) {
+    e.preventDefault();
+    var errEl = $('#myupdate-error');
+    var stu = findStudent(studentYear, myStudentId);
+    if (!stu) { closeMyInfo(); return; }
+    if (!myUpdatePhoto) return showError(errEl, '근황 사진을 먼저 골라 주세요.');
+    var capEl = $('#myupdate-caption');
+    var caption = capEl ? capEl.value.trim().slice(0, UPDATE_CAPTION_MAX) : '';
+
+    var data = yd(studentYear);
+    var item = {
+      id: makeId(),
+      year: studentYear,
+      studentId: stu.id,
+      classId: stu.classId,
+      className: classLabelById(studentYear, stu.classId),
+      name: stu.name,
+      photo: myUpdatePhoto,
+      caption: caption,
+      createdAt: Date.now(),
+      reply: '',
+      repliedAt: 0
+    };
+    data.updates.push(item);
+    if (!persist()) {
+      data.updates.pop();
+      return showError(errEl, '저장 공간이 부족해 올리지 못했어요. 사진을 작게 다시 골라 주세요.');
+    }
+
+    hideError(errEl);
+    myUpdatePhoto = '';
+    if (capEl) capEl.value = '';
+    renderPhotoBox($('#myupdate-photo-preview'), '', '근황 사진', '📸');
+    $('#myupdate-photo-remove').hidden = true;
+    renderStudentUpdates();
+    toast('근황 사진을 올렸어요! 선생님이 볼 수 있어요 📸');
+    if (adminLoggedIn) { renderAdminYearBar(); if (adminView === 'updates') renderAdminUpdates(); }
+  }
+
+  function renderStudentUpdates() {
+    var listEl = $('#my-updates-list');
+    var emptyEl = $('#my-updates-empty');
+    var countEl = $('#my-updates-count');
+    if (!listEl) return;
+    var stu = findStudent(studentYear, myStudentId);
+    var mine = stu ? updatesOfStudent(studentYear, stu.id) : [];
+    listEl.textContent = '';
+    if (countEl) countEl.textContent = mine.length + '장';
+    if (emptyEl) emptyEl.hidden = mine.length > 0;
+    if (!mine.length) return;
+
+    mine.forEach(function (u) {
+      var card = document.createElement('article');
+      card.className = 'update-card my-update-card';
+      card.dataset.updateId = u.id;
+
+      var top = document.createElement('div');
+      top.className = 'update-card-top';
+      var date = document.createElement('span');
+      date.className = 'update-date';
+      date.textContent = formatDateTime(u.createdAt);
+      top.appendChild(date);
+      var del = document.createElement('button');
+      del.type = 'button';
+      del.className = 'btn btn-small btn-ghost update-delete';
+      del.textContent = '삭제';
+      del.addEventListener('click', function () { askDeleteOwnUpdate(u.id); });
+      top.appendChild(del);
+      card.appendChild(top);
+
+      var photoBtn = document.createElement('button');
+      photoBtn.type = 'button';
+      photoBtn.className = 'update-photo-box';
+      photoBtn.setAttribute('aria-label', '근황 사진 크게 보기');
+      var img = document.createElement('img');
+      img.src = u.photo;
+      img.alt = u.name + ' 근황 사진';
+      img.loading = 'lazy';
+      photoBtn.appendChild(img);
+      photoBtn.addEventListener('click', function () { openPhotoModal(u.photo, u.name + ' 근황 사진', u.caption || ''); });
+      card.appendChild(photoBtn);
+
+      if (u.caption) {
+        var cap = document.createElement('p');
+        cap.className = 'update-caption';
+        cap.textContent = u.caption;
+        card.appendChild(cap);
+      }
+
+      if (u.reply) {
+        var reply = document.createElement('div');
+        reply.className = 'suggest-reply update-reply';
+        var head = document.createElement('div');
+        head.className = 'suggest-reply-head';
+        var avatar = document.createElement('img');
+        avatar.src = 'teacher.jpg?v=4';
+        avatar.alt = '박대인 선생님';
+        avatar.className = 'suggest-reply-avatar';
+        head.appendChild(avatar);
+        var who = document.createElement('div');
+        who.className = 'suggest-reply-who';
+        var nm = document.createElement('div');
+        nm.className = 'suggest-reply-name';
+        nm.textContent = '박대인 선생님 답글';
+        var when = document.createElement('div');
+        when.className = 'suggest-reply-date';
+        when.textContent = formatDateTime(u.repliedAt || u.createdAt);
+        who.appendChild(nm);
+        who.appendChild(when);
+        head.appendChild(who);
+        reply.appendChild(head);
+        var rtext = document.createElement('p');
+        rtext.className = 'suggest-reply-text';
+        rtext.textContent = u.reply;
+        reply.appendChild(rtext);
+        card.appendChild(reply);
+      }
+
+      listEl.appendChild(card);
+    });
+  }
+
+  function askDeleteOwnUpdate(id) {
+    var stu = findStudent(studentYear, myStudentId);
+    var list = yd(studentYear).updates;
+    var target = null;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) target = list[i];
+    if (!stu || !target || target.studentId !== stu.id) return;
+    openConfirm({
+      title: '근황 사진 삭제',
+      message: '내가 올린 근황 사진을 정말 삭제할까요?\n선생님 답글도 함께 지워지고 되돌릴 수 없어요.',
+      okLabel: '삭제하기',
+      onOk: function () {
+        var data = yd(studentYear);
+        var before = data.updates;
+        data.updates = data.updates.filter(function (x) { return x.id !== id; });
+        if (!persist()) {
+          data.updates = before;
+          toast('삭제를 저장하지 못했어요. 다시 시도해 주세요.');
+          return;
+        }
+        renderStudentUpdates();
+        if (adminLoggedIn) { renderAdminYearBar(); renderAdminUpdates(); }
+        toast('근황 사진을 삭제했어요.');
+      }
+    });
+  }
+
+  function openPhotoModal(src, alt, caption) {
+    $('#photo-modal-img').src = src;
+    $('#photo-modal-img').alt = alt || '사진 크게 보기';
+    $('#photo-modal-caption').textContent = caption || '';
+    $('#photo-modal-caption').hidden = !caption;
+    openModal('#photo-modal');
+  }
+
+  /* =========================================================
      탭 3: 박대인 선생님(관리자)
      ========================================================= */
+  /* ---------- 관리자 학년도 바 (맨 위) ---------- */
+  function renderAdminYearBar() {
+    var pills = $('#admin-year-pills');
+    if (!pills) return;
+    if (!db.years[adminYear]) adminYear = String(db.activeYear);
+    renderYearChips(pills, adminYear, pickAdminYear, { counts: true, showDefault: true, addButton: openYearAddModal });
+
+    var note = $('#admin-year-default-note');
+    if (note) note.textContent = '학생 기본 선택 연도: ' + db.activeYear + '년';
+
+    var heading = $('#admin-year-heading');
+    if (heading) heading.textContent = adminYear + '년 학생 목록';
+
+    var defBtn = $('#admin-year-default-btn');
+    if (defBtn) {
+      if (adminYear === String(db.activeYear)) {
+        defBtn.textContent = '⭐ ' + adminYear + '년이 학생 기본 선택 연도예요';
+        defBtn.disabled = true;
+      } else {
+        defBtn.textContent = '⭐ ' + adminYear + '년을 학생 기본 선택 연도로 지정';
+        defBtn.disabled = false;
+      }
+    }
+
+    var ttTitle = $('#admin-tt-title');
+    if (ttTitle) ttTitle.textContent = '🗓️ ' + adminYear + '년 주간 체육 시간표 편집';
+    var classTitle = $('#admin-class-list-title');
+    if (classTitle) classTitle.textContent = '📋 ' + adminYear + '년 반 목록';
+    var addClassYear = $('#add-class-year-note');
+    if (addClassYear) addClassYear.textContent = adminYear + '년에 반을 추가해요';
+
+    var suggestTitle = $('#admin-suggest-title');
+    if (suggestTitle) suggestTitle.textContent = '💬 ' + adminYear + '년 건의사항';
+
+    var updatesTitle = $('#admin-updates-title');
+    if (updatesTitle) updatesTitle.textContent = '📸 ' + adminYear + '년 근황 소식';
+
+    var unread = unreadSuggestionCount(adminYear);
+    var badge = $('#admin-suggest-count');
+    if (badge) {
+      badge.textContent = String(unread);
+      badge.hidden = unread === 0;
+    }
+    var suggestBtn = $('[data-admin-view="suggest"]');
+    if (suggestBtn) suggestBtn.setAttribute('aria-label', adminYear + '년 건의사항, 미확인 ' + unread + '건');
+
+    var updateCount = yd(adminYear).updates.length;
+    var updateBadge = $('#admin-update-count');
+    if (updateBadge) {
+      updateBadge.textContent = String(updateCount);
+      updateBadge.hidden = updateCount === 0;
+    }
+    var updatesBtn = $('[data-admin-view="updates"]');
+    if (updatesBtn) updatesBtn.setAttribute('aria-label', adminYear + '년 근황 소식, ' + updateCount + '건');
+  }
+
+  function pickAdminYear(y) {
+    if (!db.years[y]) ensureYear(y);
+    if (adminYear === y) return;
+    adminYear = y;
+    adminFilter = 'all';
+    revealedIds = {};
+    closeModal('#detail-modal');
+    closeModal('#edit-modal');
+    closeModal('#tt-picker-modal');
+    ttPicker = null;
+    renderTeacherArea();
+    toast(y + '년 학년도로 보는 중');
+  }
+
+  function setAdminDefaultYear() {
+    if (adminYear === String(db.activeYear)) return;
+    var before = String(db.activeYear);
+    db.activeYear = adminYear;
+    if (!persist()) {
+      db.activeYear = before;
+      toast('저장하지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    // 학생 화면의 학년도 선택도 새 기본 연도로 맞춘다
+    studentYear = adminYear;
+    if (registerClassId && !findClass(studentYear, registerClassId)) registerClassId = null;
+    if (myClassId && !findClass(studentYear, myClassId)) myClassId = null;
+    paintStudentYearChips();
+    refreshClassUIs();
+    renderAdminYearBar();
+    toast(adminYear + '년을 학생 기본 선택 연도로 정했어요. ⭐');
+  }
+
+  function openYearAddModal() {
+    $('#year-add-input').value = '';
+    hideError($('#year-add-error'));
+    openModal('#year-add-modal');
+    setTimeout(function () {
+      var inp = $('#year-add-input');
+      if (inp) inp.focus();
+    }, 60);
+  }
+
+  function onYearAddSubmit(e) {
+    e.preventDefault();
+    var errEl = $('#year-add-error');
+    var raw = $('#year-add-input').value.replace(/\D/g, '');
+    if (!/^\d{4}$/.test(raw)) return showError(errEl, '연도는 숫자 4자리로 입력해 주세요. 예) 2028');
+    var yNum = parseInt(raw, 10);
+    if (yNum < MIN_YEAR || yNum > MAX_YEAR) return showError(errEl, MIN_YEAR + '~' + MAX_YEAR + ' 사이 연도를 입력해 주세요.');
+    var y = String(yNum);
+    var existed = !!db.years[y];
+    ensureYear(y);
+    if (!persist()) {
+      if (!existed) delete db.years[y];
+      return showError(errEl, '저장하지 못했어요. 다시 시도해 주세요.');
+    }
+    hideError(errEl);
+    closeModal('#year-add-modal');
+    adminYear = y;
+    adminFilter = 'all';
+    revealedIds = {};
+    renderTeacherArea();
+    toast(existed ? y + '년 학년도로 이동했어요.' : y + '년 학년도를 추가했어요! 🎉');
+  }
+
   function renderTeacherArea() {
     $('#teacher-login-card').hidden = adminLoggedIn;
     $('#teacher-app').hidden = !adminLoggedIn;
@@ -615,7 +1270,10 @@
     });
     $('#admin-view-faces').hidden = adminView !== 'faces';
     $('#admin-view-timetable').hidden = adminView !== 'timetable';
+    $('#admin-view-suggest').hidden = adminView !== 'suggest';
+    $('#admin-view-updates').hidden = adminView !== 'updates';
     $('#admin-view-settings').hidden = adminView !== 'settings';
+    renderAdminYearBar();
     renderTodayCards();
 
     if (adminView === 'faces') {
@@ -623,6 +1281,10 @@
       renderStudentGrid();
     } else if (adminView === 'timetable') {
       renderAdminTimetable();
+    } else if (adminView === 'suggest') {
+      renderAdminSuggestions();
+    } else if (adminView === 'updates') {
+      renderAdminUpdates();
     } else {
       renderClassManageList();
       hideError($('#add-class-error'));
@@ -641,6 +1303,7 @@
     $('#teacher-pin').value = '';
     adminLoggedIn = true;
     adminView = 'faces';
+    adminYear = String(db.activeYear);
     adminFilter = 'all';
     revealedIds = {};
     setMemorizeMode(false);
@@ -662,7 +1325,7 @@
     if (!box) return;
     box.textContent = '';
 
-    if (adminFilter !== 'all' && !findClass(adminFilter)) adminFilter = 'all';
+    if (adminFilter !== 'all' && !findClass(adminYear, adminFilter)) adminFilter = 'all';
 
     var all = document.createElement('button');
     all.type = 'button';
@@ -672,12 +1335,12 @@
     all.textContent = '전체';
     var allCount = document.createElement('span');
     allCount.className = 'chip-count';
-    allCount.textContent = String(db.students.length);
+    allCount.textContent = String(yd(adminYear).students.length);
     all.appendChild(allCount);
     all.addEventListener('click', function () { pickAdminFilter('all'); });
     box.appendChild(all);
 
-    sortedClasses().forEach(function (c) {
+    sortedClasses(adminYear).forEach(function (c) {
       var btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'chip' + (adminFilter === c.id ? ' is-active' : '');
@@ -686,7 +1349,7 @@
       btn.textContent = classLabel(c);
       var cnt = document.createElement('span');
       cnt.className = 'chip-count';
-      cnt.textContent = String(studentsInClass(c.id).length);
+      cnt.textContent = String(studentsInClass(adminYear, c.id).length);
       btn.appendChild(cnt);
       btn.addEventListener('click', function () { pickAdminFilter(c.id); });
       box.appendChild(btn);
@@ -701,12 +1364,13 @@
   }
 
   function getFilteredStudents() {
+    var allStudents = yd(adminYear).students;
     var list = adminFilter === 'all'
-      ? db.students.slice()
-      : db.students.filter(function (s) { return s.classId === adminFilter; });
+      ? allStudents.slice()
+      : allStudents.filter(function (s) { return s.classId === adminFilter; });
 
     var order = {};
-    sortedClasses().forEach(function (c, i) { order[c.id] = i; });
+    sortedClasses(adminYear).forEach(function (c, i) { order[c.id] = i; });
 
     list.sort(function (a, b) {
       var ca = order.hasOwnProperty(a.classId) ? order[a.classId] : 999;
@@ -723,15 +1387,15 @@
     if (!grid) return;
 
     var list = getFilteredStudents();
-    var filterLabel = adminFilter === 'all' ? '전체' : classLabelById(adminFilter);
-    countEl.textContent = filterLabel + ' · 학생 ' + list.length + '명';
+    var filterLabel = adminFilter === 'all' ? '' : classLabelById(adminYear, adminFilter) + ' · ';
+    if (countEl) countEl.textContent = adminYear + '년 · ' + filterLabel + '학생 ' + list.length + '명';
 
     grid.textContent = '';
     if (!list.length) {
       empty.hidden = false;
       $('.empty-text', empty).textContent = adminFilter === 'all'
-        ? '아직 등록된 학생이 없어요. 학생들이 ‘내 정보 등록’ 탭에서 등록하면 여기에 사진과 이름이 나타나요.'
-        : filterLabel + '에 등록된 학생이 없어요.';
+        ? adminYear + '년에는 아직 등록된 학생이 없어요. 학생들이 ‘내 정보 등록’ 탭에서 ' + adminYear + '년을 고르고 등록하면 여기에 사진과 이름이 나타나요.'
+        : adminYear + '년 ' + filterLabel + '에 등록된 학생이 없어요.';
       return;
     }
     empty.hidden = true;
@@ -778,7 +1442,7 @@
       if (adminFilter === 'all') {
         var tag = document.createElement('div');
         tag.className = 'student-class-tag';
-        tag.textContent = classLabelById(stu.classId);
+        tag.textContent = classLabelById(adminYear, stu.classId);
         card.appendChild(tag);
       }
 
@@ -788,7 +1452,7 @@
   }
 
   function onStudentCardClick(id) {
-    var stu = findStudent(id);
+    var stu = findStudent(adminYear, id);
     if (!stu) return;
     if (memorizeMode) {
       if (revealedIds[id]) delete revealedIds[id];
@@ -818,10 +1482,10 @@
 
   /* ---------- 학생 상세 ---------- */
   function openDetail(id) {
-    var stu = findStudent(id);
+    var stu = findStudent(adminYear, id);
     if (!stu) return;
     detailStudentId = id;
-    $('#detail-class').textContent = classLabelById(stu.classId);
+    $('#detail-class').textContent = adminYear + '년 · ' + classLabelById(adminYear, stu.classId);
     $('#detail-name').textContent = stu.name;
     $('#detail-phone').textContent = stu.phone || '입력하지 않았어요';
     $('#detail-address').textContent = stu.address || '입력하지 않았어요';
@@ -830,31 +1494,36 @@
   }
 
   function askDeleteStudent(id) {
-    var stu = findStudent(id);
+    var stu = findStudent(adminYear, id);
     if (!stu) return;
     openConfirm({
       title: '학생 정보 삭제',
-      message: '‘' + stu.name + '’ 학생의 정보를 정말 삭제할까요?\n사진과 연락처가 함께 지워지고 되돌릴 수 없어요.',
+      message: '‘' + adminYear + '년 ' + stu.name + '’ 학생의 정보를 정말 삭제할까요?\n사진과 연락처가 함께 지워지고 되돌릴 수 없어요.',
       okLabel: '삭제하기',
       onOk: function () {
-        db.students = db.students.filter(function (s) { return s.id !== id; });
+        var data = yd(adminYear);
+        var before = data.students;
+        data.students = data.students.filter(function (s) { return s.id !== id; });
         if (!persist()) {
+          data.students = before;
           toast('삭제를 저장하지 못했어요. 다시 시도해 주세요.');
           return;
         }
         closeModal('#detail-modal');
         delete revealedIds[id];
         if (myStudentId === id) closeMyInfo();
+        renderAdminYearBar();
         renderAdminFilter();
         renderStudentGrid();
         renderClassManageList();
+        renderAdminSuggestions();
         toast('학생 정보를 삭제했어요.');
       }
     });
   }
 
   function openAdminEdit(id) {
-    var stu = findStudent(id);
+    var stu = findStudent(adminYear, id);
     if (!stu) return;
     editStudentId = id;
     editPhoto = stu.photo || '';
@@ -876,7 +1545,7 @@
 
   function onEditSubmit(e) {
     e.preventDefault();
-    var stu = findStudent(editStudentId);
+    var stu = findStudent(adminYear, editStudentId);
     if (!stu) { closeModal('#edit-modal'); return; }
     var errEl = $('#edit-error');
     var name = $('#edit-name').value.trim().replace(/\s+/g, ' ');
@@ -884,10 +1553,11 @@
     var phone = $('#edit-phone').value.trim();
     var address = $('#edit-address').value.trim();
     var pin = $('#edit-pin').value.trim();
+    var data = yd(adminYear);
 
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
-    if (!findClass(classId)) return showError(errEl, '반을 선택해 주세요.');
-    var dup = db.students.some(function (s) {
+    if (!findClass(adminYear, classId)) return showError(errEl, '반을 선택해 주세요.');
+    var dup = data.students.some(function (s) {
       return s.id !== stu.id && s.classId === classId && s.name === name;
     });
     if (dup) return showError(errEl, '그 반에 같은 이름이 이미 있어요.');
@@ -908,9 +1578,11 @@
     }
 
     closeModal('#edit-modal');
+    renderAdminYearBar();
     renderAdminFilter();
     renderStudentGrid();
     renderClassManageList();
+    renderAdminSuggestions();
     if (myStudentId === stu.id) renderMyInfoView();
     toast('수정 완료! 학생 정보가 바뀌었어요 ✨');
   }
@@ -922,30 +1594,31 @@
     var grade = parseInt($('#add-grade').value, 10);
     var classNoRaw = $('#add-class-no').value.trim();
     var classNo = parseInt(classNoRaw, 10);
+    var data = yd(adminYear);
 
     if (!Number.isInteger(grade) || grade < 1 || grade > 6) return showError(errEl, '학년을 선택해 주세요.');
     if (!/^\d+$/.test(classNoRaw) || classNo < 1 || classNo > 30) return showError(errEl, '반 번호는 1~30 사이 숫자로 입력해 주세요.');
 
     var id = grade + '-' + classNo;
-    if (findClass(id)) return showError(errEl, grade + '학년 ' + classNo + '반은 이미 있어요.');
+    if (findClass(adminYear, id)) return showError(errEl, adminYear + '년에는 ' + grade + '학년 ' + classNo + '반이 이미 있어요.');
 
-    db.classes.push({ id: id, grade: grade, classNo: classNo });
+    data.classes.push({ id: id, grade: grade, classNo: classNo });
     if (!persist()) {
-      db.classes.pop();
+      data.classes.pop();
       return showError(errEl, '저장하지 못했어요. 다시 시도해 주세요.');
     }
 
     hideError(errEl);
     $('#add-class-no').value = '';
     refreshClassUIs();
-    toast(grade + '학년 ' + classNo + '반을 추가했어요! 🎉');
+    toast(adminYear + '년에 ' + grade + '학년 ' + classNo + '반을 추가했어요! 🎉');
   }
 
   function renderClassManageList() {
     var ul = $('#class-manage-list');
     if (!ul) return;
     ul.textContent = '';
-    var classes = sortedClasses();
+    var classes = sortedClasses(adminYear);
     if (!classes.length) {
       var emptyLi = document.createElement('li');
       emptyLi.className = 'class-empty';
@@ -954,7 +1627,7 @@
       return;
     }
     classes.forEach(function (c) {
-      var count = studentsInClass(c.id).length;
+      var count = studentsInClass(adminYear, c.id).length;
       var li = document.createElement('li');
       li.className = 'class-item';
       li.dataset.classId = c.id;
@@ -984,28 +1657,419 @@
   }
 
   function askDeleteClass(id) {
-    var c = findClass(id);
+    var c = findClass(adminYear, id);
     if (!c) return;
-    var count = studentsInClass(id).length;
+    var count = studentsInClass(adminYear, id).length;
     if (count > 0) {
       toast('학생 ' + count + '명이 등록된 반은 삭제할 수 없어요.\n학생을 다른 반으로 옮기거나 삭제한 뒤 다시 시도해 주세요.');
       return;
     }
     openConfirm({
       title: '반 삭제',
-      message: '‘' + classLabel(c) + '’ 반을 삭제할까요?',
+      message: '‘' + adminYear + '년 ' + classLabel(c) + '’ 반을 삭제할까요?',
       okLabel: '삭제하기',
       onOk: function () {
-        db.classes = db.classes.filter(function (x) { return x.id !== id; });
+        var data = yd(adminYear);
+        var beforeClasses = data.classes;
+        data.classes = data.classes.filter(function (x) { return x.id !== id; });
         DAYS.forEach(function (d) {
-          var arr = db.timetable[d.key] || [];
+          var arr = data.timetable[d.key] || [];
           for (var p = 0; p < arr.length; p++) if (arr[p] === id) arr[p] = '';
         });
-        if (!persist()) { toast('삭제를 저장하지 못했어요. 다시 시도해 주세요.'); return; }
+        if (!persist()) { data.classes = beforeClasses; toast('삭제를 저장하지 못했어요. 다시 시도해 주세요.'); return; }
         if (adminFilter === id) adminFilter = 'all';
         if (ttClassId === id) { ttClassId = null; persistTtClass(); }
         refreshClassUIs();
         toast(classLabel(c) + ' 반을 삭제했어요.');
+      }
+    });
+  }
+
+  /* ---------- 관리자: 건의사항 확인·답변 ---------- */
+  function renderAdminSuggestions() {
+    var listEl = $('#admin-suggest-list');
+    var emptyEl = $('#admin-suggest-empty');
+    if (!listEl) return;
+    var all = suggestionsOfYear(adminYear);
+    var unread = unreadSuggestionCount(adminYear);
+    var replied = all.filter(function (g) { return !!g.reply; }).length;
+
+    var summary = $('#admin-suggest-summary');
+    if (summary) {
+      summary.textContent = adminYear + '년 · 전체 ' + all.length + '건 · 미확인 ' + unread + '건 · 답변 완료 ' + replied + '건';
+    }
+    var title = $('#admin-suggest-title');
+    if (title) title.textContent = '💬 ' + adminYear + '년 건의사항';
+
+    listEl.textContent = '';
+    if (emptyEl) emptyEl.hidden = all.length > 0;
+    if (emptyEl) {
+      $('.empty-text', emptyEl).textContent = adminYear + '년에는 아직 건의사항이 없어요. 학생들이 ‘내 정보 확인’에서 선생님께 하고 싶은 말을 남길 수 있어요.';
+    }
+    if (!all.length) return;
+
+    all.forEach(function (g) {
+      var stu = g.studentId ? findStudent(adminYear, g.studentId) : null;
+      var photo = stu ? stu.photo : '';
+      var name = stu ? stu.name : (g.name || '이름 없음');
+      var className = stu ? classLabelById(adminYear, stu.classId) : (g.className || '반 미지정');
+
+      var card = document.createElement('article');
+      card.className = 'suggest-card admin-suggest-card' + (g.read ? ' is-read' : '');
+      card.dataset.suggestId = g.id;
+
+      var head = document.createElement('div');
+      head.className = 'suggest-admin-head';
+      var thumb = document.createElement('div');
+      thumb.className = 'suggest-student-photo';
+      if (photo) {
+        var img = document.createElement('img');
+        img.src = photo;
+        img.alt = name + ' 사진';
+        thumb.appendChild(img);
+      } else {
+        var ph = document.createElement('span');
+        ph.className = 'photo-placeholder';
+        ph.textContent = '🙂';
+        ph.setAttribute('aria-hidden', 'true');
+        thumb.appendChild(ph);
+      }
+      head.appendChild(thumb);
+
+      var info = document.createElement('div');
+      info.className = 'suggest-admin-info';
+      var nameRow = document.createElement('div');
+      nameRow.className = 'suggest-admin-name-row';
+      var nameEl = document.createElement('span');
+      nameEl.className = 'suggest-admin-name';
+      nameEl.textContent = name;
+      nameRow.appendChild(nameEl);
+      var status = document.createElement('span');
+      var statusKey = g.reply ? 'replied' : (g.read ? 'read' : 'wait');
+      status.className = 'suggest-status is-' + statusKey;
+      status.textContent = g.reply ? '답변 완료' : (g.read ? '확인 완료' : '미확인');
+      nameRow.appendChild(status);
+      info.appendChild(nameRow);
+
+      var sub = document.createElement('div');
+      sub.className = 'suggest-admin-sub';
+      sub.textContent = adminYear + '년 · ' + className + ' · ' + formatDateTime(g.createdAt);
+      info.appendChild(sub);
+      head.appendChild(info);
+      card.appendChild(head);
+
+      var meta = document.createElement('div');
+      meta.className = 'suggest-card-top';
+      if (g.category) {
+        var cat = document.createElement('span');
+        cat.className = 'suggest-cat-tag';
+        cat.textContent = g.category;
+        meta.appendChild(cat);
+      }
+      card.appendChild(meta);
+
+      var body = document.createElement('p');
+      body.className = 'suggest-body';
+      body.textContent = g.message;
+      card.appendChild(body);
+
+      // 선생님 답변 작성/수정
+      var replyBox = document.createElement('div');
+      replyBox.className = 'suggest-admin-reply';
+      var replyLabel = document.createElement('label');
+      replyLabel.className = 'label suggest-reply-label';
+      replyLabel.setAttribute('for', 'reply-' + g.id);
+      replyLabel.textContent = '💬 선생님 답변';
+      replyBox.appendChild(replyLabel);
+      var replyInput = document.createElement('textarea');
+      replyInput.id = 'reply-' + g.id;
+      replyInput.className = 'input suggest-reply-input';
+      replyInput.rows = 2;
+      replyInput.maxLength = 1000;
+      replyInput.placeholder = '답변 적기...';
+      replyInput.value = g.reply || '';
+      replyBox.appendChild(replyInput);
+      var replyActions = document.createElement('div');
+      replyActions.className = 'suggest-reply-actions';
+      var saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn btn-primary btn-small';
+      saveBtn.textContent = g.reply ? '답변 수정 저장' : '답변 저장';
+      saveBtn.addEventListener('click', function () { saveAdminReply(g.id, replyInput.value); });
+      replyActions.appendChild(saveBtn);
+      if (g.reply) {
+        var replyWhen = document.createElement('span');
+        replyWhen.className = 'suggest-reply-date';
+        replyWhen.textContent = '저장: ' + formatDateTime(g.repliedAt || g.createdAt);
+        replyActions.appendChild(replyWhen);
+      }
+      replyBox.appendChild(replyActions);
+      card.appendChild(replyBox);
+
+      var actions = document.createElement('div');
+      actions.className = 'suggest-admin-actions';
+      var toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn btn-small ' + (g.read ? 'btn-soft' : 'btn-primary');
+      toggleBtn.textContent = g.read ? '미확인' : '확인 완료';
+      toggleBtn.addEventListener('click', function () { toggleSuggestionRead(g.id); });
+      actions.appendChild(toggleBtn);
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-small btn-danger-soft';
+      delBtn.textContent = '삭제';
+      delBtn.addEventListener('click', function () { askDeleteSuggestion(g.id); });
+      actions.appendChild(delBtn);
+      card.appendChild(actions);
+
+      listEl.appendChild(card);
+    });
+  }
+
+  function findSuggestionInAdminYear(id) {
+    var list = yd(adminYear).suggestions;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function saveAdminReply(id, text) {
+    var g = findSuggestionInAdminYear(id);
+    if (!g) return;
+    var reply = String(text || '').trim();
+    if (!reply) {
+      toast('답변 내용을 적어 주세요.');
+      var inp = document.getElementById('reply-' + id);
+      if (inp) inp.focus();
+      return;
+    }
+    var backup = { reply: g.reply, repliedAt: g.repliedAt, read: g.read };
+    g.reply = reply.slice(0, 1000);
+    g.repliedAt = Date.now();
+    g.read = true;
+    if (!persist()) {
+      g.reply = backup.reply; g.repliedAt = backup.repliedAt; g.read = backup.read;
+      toast('저장하지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    renderTeacherArea();
+    toast('답변을 저장했어요. 학생이 ‘내 정보 확인’에서 볼 수 있어요 💬');
+  }
+
+  function toggleSuggestionRead(id) {
+    var g = findSuggestionInAdminYear(id);
+    if (!g) return;
+    var before = g.read;
+    g.read = !g.read;
+    if (!persist()) {
+      g.read = before;
+      toast('저장하지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    renderTeacherArea();
+    toast(g.read ? '확인 완료로 표시했어요.' : '미확인으로 되돌렸어요.');
+  }
+
+  function askDeleteSuggestion(id) {
+    var g = findSuggestionInAdminYear(id);
+    if (!g) return;
+    var stu = g.studentId ? findStudent(adminYear, g.studentId) : null;
+    var who = stu ? stu.name : (g.name || '학생');
+    openConfirm({
+      title: '건의사항 삭제',
+      message: '‘' + who + '’ 학생의 ' + adminYear + '년 건의사항을 삭제할까요?\n선생님 답변도 함께 지워지고 되돌릴 수 없어요.',
+      okLabel: '삭제하기',
+      onOk: function () {
+        var data = yd(adminYear);
+        var before = data.suggestions;
+        data.suggestions = data.suggestions.filter(function (x) { return x.id !== id; });
+        if (!persist()) {
+          data.suggestions = before;
+          toast('삭제를 저장하지 못했어요. 다시 시도해 주세요.');
+          return;
+        }
+        renderAdminYearBar();
+        renderAdminSuggestions();
+        if (myStudentId) renderStudentSuggestions();
+        toast('건의사항을 삭제했어요.');
+      }
+    });
+  }
+
+  /* ---------- 관리자: 근황 소식 확인·답글 ---------- */
+  function renderAdminUpdates() {
+    var listEl = $('#admin-updates-list');
+    var emptyEl = $('#admin-updates-empty');
+    if (!listEl) return;
+    var all = updatesOfYear(adminYear);
+
+    var summary = $('#admin-updates-summary');
+    if (summary) summary.textContent = adminYear + '년 · 전체 ' + all.length + '장'; 
+    var title = $('#admin-updates-title');
+    if (title) title.textContent = '📸 ' + adminYear + '년 근황 소식';
+
+    listEl.textContent = '';
+    if (emptyEl) {
+      emptyEl.hidden = all.length > 0;
+      $('.empty-text', emptyEl).textContent = adminYear + '년에는 아직 근황 소식이 없어요. 학생들이 ‘내 정보 확인’에서 요즘 근황 사진을 올리면 여기에 보여요.';
+    }
+    if (!all.length) return;
+
+    all.forEach(function (u) {
+      var stu = u.studentId ? findStudent(adminYear, u.studentId) : null;
+      var profilePhoto = stu ? stu.photo : '';
+      var name = stu ? stu.name : (u.name || '이름 없음');
+      var className = stu ? classLabelById(adminYear, stu.classId) : (u.className || '반 미지정');
+
+      var card = document.createElement('article');
+      card.className = 'update-card admin-update-card';
+      card.dataset.updateId = u.id;
+
+      var head = document.createElement('div');
+      head.className = 'suggest-admin-head';
+      var thumb = document.createElement('div');
+      thumb.className = 'suggest-student-photo';
+      if (profilePhoto) {
+        var pimg = document.createElement('img');
+        pimg.src = profilePhoto;
+        pimg.alt = name + ' 프로필 사진';
+        thumb.appendChild(pimg);
+      } else {
+        var ph = document.createElement('span');
+        ph.className = 'photo-placeholder';
+        ph.textContent = '🙂';
+        ph.setAttribute('aria-hidden', 'true');
+        thumb.appendChild(ph);
+      }
+      head.appendChild(thumb);
+
+      var info = document.createElement('div');
+      info.className = 'suggest-admin-info';
+      var nameEl = document.createElement('div');
+      nameEl.className = 'suggest-admin-name';
+      nameEl.textContent = name;
+      info.appendChild(nameEl);
+      var sub = document.createElement('div');
+      sub.className = 'suggest-admin-sub';
+      sub.textContent = adminYear + '년 · ' + className + ' · ' + formatDateTime(u.createdAt);
+      info.appendChild(sub);
+      head.appendChild(info);
+      card.appendChild(head);
+
+      var photoBtn = document.createElement('button');
+      photoBtn.type = 'button';
+      photoBtn.className = 'update-photo-box admin-update-photo';
+      photoBtn.setAttribute('aria-label', name + ' 근황 사진 크게 보기');
+      var img = document.createElement('img');
+      img.src = u.photo;
+      img.alt = name + ' 근황 사진';
+      img.loading = 'lazy';
+      photoBtn.appendChild(img);
+      photoBtn.addEventListener('click', function () { openPhotoModal(u.photo, name + ' 근황 사진', u.caption || ''); });
+      card.appendChild(photoBtn);
+
+      if (u.caption) {
+        var cap = document.createElement('p');
+        cap.className = 'update-caption';
+        cap.textContent = u.caption;
+        card.appendChild(cap);
+      }
+
+      var replyBox = document.createElement('div');
+      replyBox.className = 'suggest-admin-reply';
+      var replyLabel = document.createElement('label');
+      replyLabel.className = 'label suggest-reply-label';
+      replyLabel.setAttribute('for', 'update-reply-' + u.id);
+      replyLabel.textContent = '💬 선생님 답글';
+      replyBox.appendChild(replyLabel);
+      var replyInput = document.createElement('textarea');
+      replyInput.id = 'update-reply-' + u.id;
+      replyInput.className = 'input suggest-reply-input';
+      replyInput.rows = 2;
+      replyInput.maxLength = 1000;
+      replyInput.placeholder = '답글 적기...';
+      replyInput.value = u.reply || '';
+      replyBox.appendChild(replyInput);
+      var replyActions = document.createElement('div');
+      replyActions.className = 'suggest-reply-actions';
+      var saveBtn = document.createElement('button');
+      saveBtn.type = 'button';
+      saveBtn.className = 'btn btn-primary btn-small';
+      saveBtn.textContent = u.reply ? '답글 수정 저장' : '답글 저장';
+      saveBtn.addEventListener('click', function () { saveAdminUpdateReply(u.id, replyInput.value); });
+      replyActions.appendChild(saveBtn);
+      if (u.reply) {
+        var replyWhen = document.createElement('span');
+        replyWhen.className = 'suggest-reply-date';
+        replyWhen.textContent = '저장: ' + formatDateTime(u.repliedAt || u.createdAt);
+        replyActions.appendChild(replyWhen);
+      }
+      replyBox.appendChild(replyActions);
+      card.appendChild(replyBox);
+
+      var actions = document.createElement('div');
+      actions.className = 'suggest-admin-actions';
+      var delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'btn btn-small btn-danger-soft';
+      delBtn.textContent = '삭제';
+      delBtn.addEventListener('click', function () { askDeleteAdminUpdate(u.id); });
+      actions.appendChild(delBtn);
+      card.appendChild(actions);
+
+      listEl.appendChild(card);
+    });
+  }
+
+  function findUpdateInAdminYear(id) {
+    var list = yd(adminYear).updates;
+    for (var i = 0; i < list.length; i++) if (list[i].id === id) return list[i];
+    return null;
+  }
+
+  function saveAdminUpdateReply(id, text) {
+    var u = findUpdateInAdminYear(id);
+    if (!u) return;
+    var reply = String(text || '').trim();
+    if (!reply) {
+      toast('답글 내용을 적어 주세요.');
+      var inp = document.getElementById('update-reply-' + id);
+      if (inp) inp.focus();
+      return;
+    }
+    var backup = { reply: u.reply, repliedAt: u.repliedAt };
+    u.reply = reply.slice(0, 1000);
+    u.repliedAt = Date.now();
+    if (!persist()) {
+      u.reply = backup.reply; u.repliedAt = backup.repliedAt;
+      toast('저장하지 못했어요. 다시 시도해 주세요.');
+      return;
+    }
+    renderTeacherArea();
+    toast('답글을 저장했어요. 학생이 ‘내 정보 확인’에서 볼 수 있어요 💬');
+  }
+
+  function askDeleteAdminUpdate(id) {
+    var u = findUpdateInAdminYear(id);
+    if (!u) return;
+    var stu = u.studentId ? findStudent(adminYear, u.studentId) : null;
+    var who = stu ? stu.name : (u.name || '학생');
+    openConfirm({
+      title: '근황 사진 삭제',
+      message: '‘' + who + '’ 학생의 ' + adminYear + '년 근황 사진을 삭제할까요?\n선생님 답글도 함께 지워지고 되돌릴 수 없어요.',
+      okLabel: '삭제하기',
+      onOk: function () {
+        var data = yd(adminYear);
+        var before = data.updates;
+        data.updates = data.updates.filter(function (x) { return x.id !== id; });
+        if (!persist()) {
+          data.updates = before;
+          toast('삭제를 저장하지 못했어요. 다시 시도해 주세요.');
+          return;
+        }
+        renderAdminYearBar();
+        renderAdminUpdates();
+        if (myStudentId) renderStudentUpdates();
+        toast('근황 사진을 삭제했어요.');
       }
     });
   }
@@ -1051,8 +2115,8 @@
     return c.grade === 5 ? (c.classNo + '반') : (c.grade + '-' + c.classNo);
   }
 
-  function slotSupply(dayKey, p) {
-    var arr = db.supplies[dayKey] || [];
+  function slotSupply(dayKey, p, year) {
+    var arr = yd(year).supplies[dayKey] || [];
     return String(arr[p] || '').trim();
   }
 
@@ -1063,40 +2127,43 @@
       .filter(Boolean);
   }
 
-  function dayEntries(dayKey) {
-    var arr = db.timetable[dayKey] || [];
+  function dayEntries(dayKey, year) {
+    var data = yd(year);
+    var arr = data.timetable[dayKey] || [];
     var out = [];
-    for (var p = 0; p < db.periodCount; p++) {
+    for (var p = 0; p < data.periodCount; p++) {
       var cid = arr[p] || '';
-      var cls = cid ? findClass(cid) : null;
-      if (cls) out.push({ period: p + 1, classId: cid, cls: cls, supply: slotSupply(dayKey, p) });
+      var cls = cid ? findClass(year, cid) : null;
+      if (cls) out.push({ period: p + 1, classId: cid, cls: cls, supply: slotSupply(dayKey, p, year) });
     }
     return out;
   }
 
-  function todayEntries() {
+  function todayEntries(year) {
     var t = todayInfo();
     if (!t.isSchoolDay) return [];
-    return dayEntries(t.day.key);
+    return dayEntries(t.day.key, year);
   }
 
-  function todaysPeriodsForClass(classId) {
+  function todaysPeriodsForClass(classId, year) {
     var t = todayInfo();
     if (!t.isSchoolDay) return [];
-    var arr = db.timetable[t.day.key] || [];
+    var data = yd(year);
+    var arr = data.timetable[t.day.key] || [];
     var out = [];
-    for (var p = 0; p < db.periodCount; p++) if (arr[p] === classId) out.push(p + 1);
+    for (var p = 0; p < data.periodCount; p++) if (arr[p] === classId) out.push(p + 1);
     return out;
   }
 
-  function nextPeForClass(classId) {
+  function nextPeForClass(classId, year) {
     var t = todayInfo();
+    var data = yd(year);
     for (var off = (t.isSchoolDay ? 0 : 1); off <= 8; off++) {
       var jsDay = (t.jsDay + off) % 7;
       if (jsDay < 1 || jsDay > 5) continue;
       var d = DAYS[jsDay - 1];
-      var arr = db.timetable[d.key] || [];
-      for (var p = 0; p < db.periodCount; p++) {
+      var arr = data.timetable[d.key] || [];
+      for (var p = 0; p < data.periodCount; p++) {
         if (arr[p] === classId) {
           var isToday = t.isSchoolDay && off === 0;
           return { label: (isToday ? '오늘 ' : '') + d.label + ' ' + (p + 1) + '교시', isToday: isToday };
@@ -1115,13 +2182,13 @@
     var aLabel = $('#admin-today-label');
     if (!aLabel) return;
     var t = todayInfo();
-    var entries = todayEntries();
+    var entries = todayEntries(adminYear);
     var big = $('#admin-today-big');
     var list = $('#admin-today-list');
     list.textContent = '';
 
     if (!t.isSchoolDay) {
-      aLabel.textContent = '오늘의 체육 · ' + dayLabelByJsDay(t.jsDay);
+      aLabel.textContent = '오늘의 체육 · ' + adminYear + '년 · ' + dayLabelByJsDay(t.jsDay);
       big.textContent = '오늘은 ' + dayLabelByJsDay(t.jsDay) + '이에요';
       var note = document.createElement('span');
       note.textContent = '주말에는 체육 수업이 없어요.';
@@ -1129,11 +2196,11 @@
       return;
     }
 
-    aLabel.textContent = '오늘의 체육 · ' + t.day.label;
+    aLabel.textContent = '오늘의 체육 · ' + adminYear + '년 · ' + t.day.label;
     if (!entries.length) {
       big.textContent = '오늘은 체육 수업이 없어요';
       var hint = document.createElement('span');
-      hint.textContent = '‘체육 시간표’에서 오늘 시간표를 채워 보세요.';
+      hint.textContent = '‘' + adminYear + '년 체육 시간표’에서 오늘 시간표를 채워 보세요.';
       list.appendChild(hint);
       return;
     }
@@ -1158,15 +2225,15 @@
   function renderStudentToday() {
     var card = $('#student-today-card');
     if (!card) return;
-    var cls = ttClassId ? findClass(ttClassId) : null;
+    var cls = ttClassId ? findClass(studentYear, ttClassId) : null;
     if (!cls) { card.hidden = true; return; }
     card.hidden = false;
 
     var t = todayInfo();
-    var periods = todaysPeriodsForClass(cls.id);
+    var periods = todaysPeriodsForClass(cls.id, studentYear);
     var big = $('#student-today-big');
     var sub = $('#student-today-sub');
-    $('#student-today-label').textContent = classLabel(cls) + ' · 오늘 ' + dayLabelByJsDay(t.jsDay);
+    $('#student-today-label').textContent = studentYear + '년 · ' + classLabel(cls) + ' · 오늘 ' + dayLabelByJsDay(t.jsDay);
 
     if (!t.isSchoolDay) {
       big.textContent = '오늘은 ' + dayLabelByJsDay(t.jsDay) + ' — 체육 수업이 없어요';
@@ -1176,7 +2243,7 @@
       big.textContent = '오늘 ' + periods.map(function (p) { return p + '교시'; }).join(', ') + '에 체육이 있어요! 🏃';
     }
 
-    var next = nextPeForClass(cls.id);
+    var next = nextPeForClass(cls.id, studentYear);
     if (!next) {
       sub.textContent = '이번 주에는 체육 시간표가 없어요.';
     } else if (next.isToday && periods.length) {
@@ -1195,10 +2262,11 @@
       } else {
         supplyBox.hidden = false;
         var tokens = [];
-        var dayArr = db.timetable[t.day.key] || [];
-        for (var pi = 0; pi < db.periodCount; pi++) {
+        var data = yd(studentYear);
+        var dayArr = data.timetable[t.day.key] || [];
+        for (var pi = 0; pi < data.periodCount; pi++) {
           if (dayArr[pi] !== cls.id) continue;
-          splitSupplyItems(slotSupply(t.day.key, pi)).forEach(function (tok) {
+          splitSupplyItems(slotSupply(t.day.key, pi, studentYear)).forEach(function (tok) {
             if (tokens.indexOf(tok) === -1) tokens.push(tok);
           });
         }
@@ -1223,7 +2291,7 @@
     var weekCard = $('#student-week-card');
     var hint = $('#timetable-hint');
     if (!weekCard) return;
-    var cls = ttClassId ? findClass(ttClassId) : null;
+    var cls = ttClassId ? findClass(studentYear, ttClassId) : null;
     if (!cls) {
       weekCard.hidden = true;
       if (hint) hint.hidden = false;
@@ -1231,9 +2299,10 @@
     }
     if (hint) hint.hidden = true;
     weekCard.hidden = false;
-    $('#student-week-title').textContent = classLabel(cls) + ' 주간 체육 시간표';
+    $('#student-week-title').textContent = studentYear + '년 · ' + classLabel(cls) + ' 주간 체육 시간표';
 
     var t = todayInfo();
+    var data = yd(studentYear);
     var table = $('#student-tt-table');
     table.textContent = '';
 
@@ -1243,7 +2312,7 @@
     corner.className = 'tt-corner';
     corner.textContent = '요일';
     headRow.appendChild(corner);
-    for (var p = 0; p < db.periodCount; p++) {
+    for (var p = 0; p < data.periodCount; p++) {
       var th = document.createElement('th');
       th.textContent = (p + 1) + '교시';
       headRow.appendChild(th);
@@ -1257,7 +2326,7 @@
     var anyPeriod = false;
 
     DAYS.forEach(function (d) {
-      var arr = db.timetable[d.key] || [];
+      var arr = data.timetable[d.key] || [];
       var isToday = t.isSchoolDay && t.day.key === d.key;
       var tr = document.createElement('tr');
       if (isToday) tr.className = 'is-today';
@@ -1273,7 +2342,7 @@
       tr.appendChild(dayTh);
 
       var has = [];
-      for (var p2 = 0; p2 < db.periodCount; p2++) {
+      for (var p2 = 0; p2 < data.periodCount; p2++) {
         var on = arr[p2] === cls.id;
         if (on) has.push((p2 + 1) + '교시');
         var td = document.createElement('td');
@@ -1289,9 +2358,9 @@
       if (has.length) {
         anyPeriod = true;
         var sups = [];
-        for (var p3 = 0; p3 < db.periodCount; p3++) {
+        for (var p3 = 0; p3 < data.periodCount; p3++) {
           if (arr[p3] === cls.id) {
-            var sstr = slotSupply(d.key, p3);
+            var sstr = slotSupply(d.key, p3, studentYear);
             if (sstr && sups.indexOf(sstr) === -1) sups.push(sstr);
           }
         }
@@ -1305,26 +2374,27 @@
     if (!anyPeriod) {
       var emptyLi = document.createElement('li');
       emptyLi.className = 'tt-summary-empty';
-      emptyLi.textContent = '이번 주에는 ' + classLabel(cls) + ' 체육 수업이 없어요.';
+      emptyLi.textContent = '이번 주에는 ' + studentYear + '년 ' + classLabel(cls) + ' 체육 수업이 없어요.';
       summary.appendChild(emptyLi);
     }
   }
 
   function renderStudentTimetable() {
+    paintStudentYearChips();
     paintTimetableClasses();
     renderTodayCards();
     renderStudentWeek();
   }
 
   function paintTimetableClasses() {
-    if (ttClassId && !findClass(ttClassId)) ttClassId = null;
-    renderClassChips($('#timetable-class-chips'), ttClassId, function (id) {
+    if (ttClassId && !findClass(studentYear, ttClassId)) ttClassId = null;
+    renderClassChips($('#timetable-class-chips'), studentYear, ttClassId, function (id) {
       ttClassId = id;
       persistTtClass();
       paintTimetableClasses();
       renderTodayCards();
       renderStudentWeek();
-      maybeAutoEveningStudent(id);
+      maybeAutoEveningStudent(id, studentYear);
     });
   }
 
@@ -1332,6 +2402,7 @@
     var table = $('#admin-tt-table');
     if (!table) return;
     table.textContent = '';
+    var data = yd(adminYear);
 
     var thead = document.createElement('thead');
     var hr = document.createElement('tr');
@@ -1348,7 +2419,7 @@
     table.appendChild(thead);
 
     var tbody = document.createElement('tbody');
-    for (var p = 0; p < db.periodCount; p++) {
+    for (var p = 0; p < data.periodCount; p++) {
       (function (periodIdx) {
         var tr = document.createElement('tr');
         var pth = document.createElement('th');
@@ -1356,13 +2427,13 @@
         pth.textContent = (periodIdx + 1) + '교시';
         tr.appendChild(pth);
         DAYS.forEach(function (d) {
-          var arr = db.timetable[d.key] || [];
+          var arr = data.timetable[d.key] || [];
           var classId = arr[periodIdx] || '';
-          var c = classId ? findClass(classId) : null;
+          var c = classId ? findClass(adminYear, classId) : null;
           var td = document.createElement('td');
           var btn = document.createElement('button');
           btn.type = 'button';
-          var supply = slotSupply(d.key, periodIdx);
+          var supply = slotSupply(d.key, periodIdx, adminYear);
           btn.className = 'tt-cell-btn' + (c ? ' has-class' : '');
           btn.dataset.day = d.key;
           btn.dataset.period = String(periodIdx);
@@ -1376,7 +2447,7 @@
             noteSpan.textContent = '🎒';
             btn.appendChild(noteSpan);
           }
-          btn.setAttribute('aria-label', d.label + ' ' + (periodIdx + 1) + '교시 ' + (c ? classLabel(c) + (supply ? ' 준비물 ' + supply : '') : '수업 없음') + ' — 눌러서 바꾸기');
+          btn.setAttribute('aria-label', adminYear + '년 ' + d.label + ' ' + (periodIdx + 1) + '교시 ' + (c ? classLabel(c) + (supply ? ' 준비물 ' + supply : '') : '수업 없음') + ' — 눌러서 바꾸기');
           btn.addEventListener('click', function () { openTtPicker(d.key, periodIdx); });
           td.appendChild(btn);
           tr.appendChild(td);
@@ -1388,18 +2459,19 @@
 
     var addBtn = $('#tt-add-period');
     var rmBtn = $('#tt-remove-period');
-    if (addBtn) addBtn.disabled = db.periodCount >= MAX_PERIODS;
-    if (rmBtn) rmBtn.disabled = db.periodCount <= 1;
+    if (addBtn) addBtn.disabled = data.periodCount >= MAX_PERIODS;
+    if (rmBtn) rmBtn.disabled = data.periodCount <= 1;
   }
 
   function openTtPicker(dayKey, periodIdx) {
     var day = null;
     DAYS.forEach(function (x) { if (x.key === dayKey) day = x; });
-    var currentId = ((db.timetable[dayKey] || [])[periodIdx]) || '';
-    ttPicker = { day: dayKey, period: periodIdx, classId: currentId };
+    var data = yd(adminYear);
+    var currentId = ((data.timetable[dayKey] || [])[periodIdx]) || '';
+    ttPicker = { day: dayKey, period: periodIdx, classId: currentId, year: adminYear };
 
-    $('#tt-picker-title').textContent = (day ? day.label : '') + ' ' + (periodIdx + 1) + '교시 체육';
-    $('#tt-supply-input').value = slotSupply(dayKey, periodIdx);
+    $('#tt-picker-title').textContent = adminYear + '년 · ' + (day ? day.label : '') + ' ' + (periodIdx + 1) + '교시 체육';
+    $('#tt-supply-input').value = slotSupply(dayKey, periodIdx, adminYear);
 
     var list = $('#tt-picker-list');
     list.textContent = '';
@@ -1413,7 +2485,7 @@
     none.addEventListener('click', function () { pickTtClass(''); });
     list.appendChild(none);
 
-    sortedClasses().forEach(function (c) {
+    sortedClasses(adminYear).forEach(function (c) {
       var b = document.createElement('button');
       b.type = 'button';
       b.className = 'picker-item' + (currentId === c.id ? ' is-selected' : '');
@@ -1459,21 +2531,23 @@
 
   function saveTtPicker() {
     if (!ttPicker) return;
+    var year = ttPicker.year || adminYear;
+    var data = yd(year);
     var dayKey = ttPicker.day;
     var periodIdx = ttPicker.period;
     var classId = ttPicker.classId || '';
     var supply = classId ? $('#tt-supply-input').value.trim().slice(0, 80) : '';
 
-    if (!db.timetable[dayKey]) db.timetable[dayKey] = [];
-    if (!db.supplies[dayKey]) db.supplies[dayKey] = [];
-    var beforeClass = db.timetable[dayKey][periodIdx] || '';
-    var beforeSupply = db.supplies[dayKey][periodIdx] || '';
-    db.timetable[dayKey][periodIdx] = classId;
-    db.supplies[dayKey][periodIdx] = supply;
+    if (!data.timetable[dayKey]) data.timetable[dayKey] = [];
+    if (!data.supplies[dayKey]) data.supplies[dayKey] = [];
+    var beforeClass = data.timetable[dayKey][periodIdx] || '';
+    var beforeSupply = data.supplies[dayKey][periodIdx] || '';
+    data.timetable[dayKey][periodIdx] = classId;
+    data.supplies[dayKey][periodIdx] = supply;
 
     if (!persist()) {
-      db.timetable[dayKey][periodIdx] = beforeClass;
-      db.supplies[dayKey][periodIdx] = beforeSupply;
+      data.timetable[dayKey][periodIdx] = beforeClass;
+      data.supplies[dayKey][periodIdx] = beforeSupply;
       toast('저장하지 못했어요. 다시 시도해 주세요.');
       return;
     }
@@ -1485,37 +2559,39 @@
     renderStudentWeek();
     var day = null;
     DAYS.forEach(function (x) { if (x.key === dayKey) day = x; });
-    var c = classId ? findClass(classId) : null;
-    toast((day ? day.label : '') + ' ' + (periodIdx + 1) + '교시: ' + (c ? classLabel(c) : '수업 없음') + (supply && c ? ' · 🎒 ' + supply : '') + ' 저장됨');
+    var c = classId ? findClass(year, classId) : null;
+    toast(year + '년 ' + (day ? day.label : '') + ' ' + (periodIdx + 1) + '교시: ' + (c ? classLabel(c) : '수업 없음') + (supply && c ? ' · 🎒 ' + supply : '') + ' 저장됨');
   }
 
   function addPeriod() {
-    if (db.periodCount >= MAX_PERIODS) return;
-    db.periodCount += 1;
+    var data = yd(adminYear);
+    if (data.periodCount >= MAX_PERIODS) return;
+    data.periodCount += 1;
     DAYS.forEach(function (d) {
-      while (db.timetable[d.key].length < db.periodCount) db.timetable[d.key].push('');
-      while (db.supplies[d.key].length < db.periodCount) db.supplies[d.key].push('');
+      while (data.timetable[d.key].length < data.periodCount) data.timetable[d.key].push('');
+      while (data.supplies[d.key].length < data.periodCount) data.supplies[d.key].push('');
     });
     if (!persist()) {
-      db.periodCount -= 1;
-      DAYS.forEach(function (d) { db.timetable[d.key].pop(); db.supplies[d.key].pop(); });
+      data.periodCount -= 1;
+      DAYS.forEach(function (d) { data.timetable[d.key].pop(); data.supplies[d.key].pop(); });
       toast('저장하지 못했어요. 다시 시도해 주세요.');
       return;
     }
     renderAdminTimetable();
     renderTodayCards();
     renderStudentWeek();
-    toast(db.periodCount + '교시를 추가했어요.');
+    toast(adminYear + '년 ' + data.periodCount + '교시를 추가했어요.');
   }
 
   function removePeriod() {
-    if (db.periodCount <= 1) return;
-    var lastIdx = db.periodCount - 1;
-    var hasAny = DAYS.some(function (d) { return !!(db.timetable[d.key] || [])[lastIdx]; });
+    var data = yd(adminYear);
+    if (data.periodCount <= 1) return;
+    var lastIdx = data.periodCount - 1;
+    var hasAny = DAYS.some(function (d) { return !!(data.timetable[d.key] || [])[lastIdx]; });
     if (hasAny) {
       openConfirm({
         title: '교시 빼기',
-        message: db.periodCount + '교시에 체육 수업이 있어요.\n교시를 빼면 그 수업도 지워져요.',
+        message: adminYear + '년 ' + data.periodCount + '교시에 체육 수업이 있어요.\n교시를 빼면 그 수업도 지워져요.',
         okLabel: '빼기',
         onOk: doRemovePeriod
       });
@@ -1525,20 +2601,21 @@
   }
 
   function doRemovePeriod() {
-    if (db.periodCount <= 1) return;
-    var lastIdx = db.periodCount - 1;
-    var backupCells = DAYS.map(function (d) { return (db.timetable[d.key] || [])[lastIdx] || ''; });
-    var backupSupplyCells = DAYS.map(function (d) { return (db.supplies[d.key] || [])[lastIdx] || ''; });
-    db.periodCount -= 1;
+    var data = yd(adminYear);
+    if (data.periodCount <= 1) return;
+    var lastIdx = data.periodCount - 1;
+    var backupCells = DAYS.map(function (d) { return (data.timetable[d.key] || [])[lastIdx] || ''; });
+    var backupSupplyCells = DAYS.map(function (d) { return (data.supplies[d.key] || [])[lastIdx] || ''; });
+    data.periodCount -= 1;
     DAYS.forEach(function (d) {
-      db.timetable[d.key].length = db.periodCount;
-      db.supplies[d.key].length = db.periodCount;
+      data.timetable[d.key].length = data.periodCount;
+      data.supplies[d.key].length = data.periodCount;
     });
     if (!persist()) {
-      db.periodCount += 1;
+      data.periodCount += 1;
       DAYS.forEach(function (d, i) {
-        db.timetable[d.key][lastIdx] = backupCells[i];
-        db.supplies[d.key][lastIdx] = backupSupplyCells[i];
+        data.timetable[d.key][lastIdx] = backupCells[i];
+        data.supplies[d.key][lastIdx] = backupSupplyCells[i];
       });
       toast('저장하지 못했어요. 다시 시도해 주세요.');
       return;
@@ -1546,7 +2623,7 @@
     renderAdminTimetable();
     renderTodayCards();
     renderStudentWeek();
-    toast(db.periodCount + '교시까지로 줄였어요.');
+    toast(adminYear + '년 ' + data.periodCount + '교시까지로 줄였어요.');
   }
 
   /* =========================================================
@@ -1579,19 +2656,21 @@
     return { isSchoolDay: false, day: null, jsDay: jsDay };
   }
 
-  function periodsForClassOnDay(classId, dayKey) {
-    var arr = db.timetable[dayKey] || [];
+  function periodsForClassOnDay(classId, dayKey, year) {
+    var data = yd(year);
+    var arr = data.timetable[dayKey] || [];
     var out = [];
-    for (var p = 0; p < db.periodCount; p++) if (arr[p] === classId) out.push(p + 1);
+    for (var p = 0; p < data.periodCount; p++) if (arr[p] === classId) out.push(p + 1);
     return out;
   }
 
-  function suppliesForClassOnDay(classId, dayKey) {
-    var arr = db.timetable[dayKey] || [];
+  function suppliesForClassOnDay(classId, dayKey, year) {
+    var data = yd(year);
+    var arr = data.timetable[dayKey] || [];
     var tokens = [];
-    for (var p = 0; p < db.periodCount; p++) {
+    for (var p = 0; p < data.periodCount; p++) {
       if (arr[p] !== classId) continue;
-      splitSupplyItems(slotSupply(dayKey, p)).forEach(function (t) {
+      splitSupplyItems(slotSupply(dayKey, p, year)).forEach(function (t) {
         if (tokens.indexOf(t) === -1) tokens.push(t);
       });
     }
@@ -1605,12 +2684,13 @@
     } catch (e) { /* ignore */ }
   }
 
-  function openEveningStudent(classId, preview) {
-    var cls = classId ? findClass(classId) : null;
+  function openEveningStudent(classId, preview, year) {
+    var yr = year || studentYear;
+    var cls = classId ? findClass(yr, classId) : null;
     if (!cls) return;
     var tm = tomorrowInfo();
     eveningIsPreview = !!preview;
-    $('#evening-kicker').textContent = (preview ? '미리보기 · ' : '') + '내일 ' + dayLabelByJsDay(tm.jsDay) + ' 체육';
+    $('#evening-kicker').textContent = (preview ? '미리보기 · ' : '') + yr + '년 · 내일 ' + dayLabelByJsDay(tm.jsDay) + ' 체육';
     var title = $('#evening-title');
     var body = $('#evening-body');
     body.textContent = '';
@@ -1622,7 +2702,7 @@
       p.textContent = '내일은 ' + dayLabelByJsDay(tm.jsDay) + '이에요. 체육 수업이 없으니 푹 쉬어요!';
       body.appendChild(p);
     } else {
-      var periods = periodsForClassOnDay(cls.id, tm.day.key);
+      var periods = periodsForClassOnDay(cls.id, tm.day.key, yr);
       if (!periods.length) {
         title.textContent = '내일은 체육 수업이 없어요';
         var p2 = document.createElement('p');
@@ -1636,7 +2716,7 @@
         head.textContent = classLabel(cls) + ' · 내일(' + tm.day.label + ') ' + periods.map(function (x) { return x + '교시'; }).join(', ');
         body.appendChild(head);
 
-        var tokens = suppliesForClassOnDay(cls.id, tm.day.key);
+        var tokens = suppliesForClassOnDay(cls.id, tm.day.key, yr);
         var supBox = document.createElement('div');
         supBox.className = 'evening-supply';
         var supTitle = document.createElement('div');
@@ -1665,10 +2745,11 @@
     openModal('#evening-modal');
   }
 
-  function openEveningAdmin(preview) {
+  function openEveningAdmin(preview, year) {
+    var yr = year || adminYear;
     var tm = tomorrowInfo();
     eveningIsPreview = !!preview;
-    $('#evening-kicker').textContent = (preview ? '미리보기 · ' : '') + '내일 ' + dayLabelByJsDay(tm.jsDay) + ' 체육';
+    $('#evening-kicker').textContent = (preview ? '미리보기 · ' : '') + yr + '년 · 내일 ' + dayLabelByJsDay(tm.jsDay) + ' 체육';
     var title = $('#evening-title');
     var body = $('#evening-body');
     body.textContent = '';
@@ -1680,7 +2761,7 @@
       p.textContent = '내일은 ' + dayLabelByJsDay(tm.jsDay) + '이에요. 체육 수업이 없어요.';
       body.appendChild(p);
     } else {
-      var entries = dayEntries(tm.day.key);
+      var entries = dayEntries(tm.day.key, yr);
       if (!entries.length) {
         title.textContent = '내일은 체육 수업이 없어요';
         var p2 = document.createElement('p');
@@ -1717,14 +2798,15 @@
     eveningIsPreview = false;
   }
 
-  function maybeAutoEveningStudent(classId) {
-    if (!classId || !findClass(classId)) return false;
+  function maybeAutoEveningStudent(classId, year) {
+    var yr = year || studentYear;
+    if (!classId || !findClass(yr, classId)) return false;
     if (!$('#evening-modal').hidden) return false;
     if (!isEveningNow() || eveningDismissedToday()) return false;
     var tm = tomorrowInfo();
     if (!tm.isSchoolDay) return false;
-    if (!periodsForClassOnDay(classId, tm.day.key).length) return false;
-    openEveningStudent(classId, false);
+    if (!periodsForClassOnDay(classId, tm.day.key, yr).length) return false;
+    openEveningStudent(classId, false, yr);
     return true;
   }
 
@@ -1733,18 +2815,46 @@
     if (!isEveningNow() || eveningDismissedToday()) return false;
     var tm = tomorrowInfo();
     if (!tm.isSchoolDay) return false;
-    if (!dayEntries(tm.day.key).length) return false;
-    openEveningAdmin(false);
+    if (!dayEntries(tm.day.key, adminYear).length) return false;
+    openEveningAdmin(false, adminYear);
     return true;
+  }
+
+  /* ---------- PWA 앱 설치 ---------- */
+  function isStandalone() {
+    return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) ||
+      window.navigator.standalone === true;
+  }
+
+  function updateInstallButton() {
+    var bar = $('#install-bar');
+    if (!bar) return;
+    bar.hidden = isStandalone();
+  }
+
+  function onInstallClick() {
+    if (deferredInstallPrompt) {
+      var p = deferredInstallPrompt;
+      deferredInstallPrompt = null;
+      try { p.prompt(); } catch (e) { /* ignore */ }
+      if (p.userChoice && typeof p.userChoice.then === 'function') {
+        p.userChoice.then(function () { updateInstallButton(); }).catch(function () { updateInstallButton(); });
+      }
+      return;
+    }
+    openModal('#install-guide-modal');
   }
 
   /* ---------- 전체 갱신 ---------- */
   function refreshClassUIs() {
-    if (registerClassId && !findClass(registerClassId)) registerClassId = null;
-    if (myClassId && !findClass(myClassId)) myClassId = null;
-    if (myEditClassId && !findClass(myEditClassId)) myEditClassId = null;
-    if (adminFilter !== 'all' && !findClass(adminFilter)) adminFilter = 'all';
+    if (!db.years[studentYear]) studentYear = String(db.activeYear);
+    if (!db.years[adminYear]) adminYear = String(db.activeYear);
+    if (registerClassId && !findClass(studentYear, registerClassId)) registerClassId = null;
+    if (myClassId && !findClass(studentYear, myClassId)) myClassId = null;
+    if (myEditClassId && !findClass(studentYear, myEditClassId)) myEditClassId = null;
+    if (adminFilter !== 'all' && !findClass(adminYear, adminFilter)) adminFilter = 'all';
 
+    paintStudentYearChips();
     paintRegisterClasses();
     paintMyinfoClasses();
     paintMyEditClasses();
@@ -1753,11 +2863,13 @@
     renderTodayCards();
     renderAdminTimetable();
     renderStudentWeek();
-
     if (adminLoggedIn) {
+      renderAdminYearBar();
       renderAdminFilter();
       renderStudentGrid();
       renderClassManageList();
+      renderAdminSuggestions();
+      renderAdminUpdates();
     }
   }
 
@@ -1798,6 +2910,20 @@
     $('#myinfo-form').addEventListener('submit', onMyinfoSubmit);
     $('#myinfo-edit-btn').addEventListener('click', openMyEdit);
     $('#myinfo-logout-btn').addEventListener('click', closeMyInfo);
+    // 내 정보 확인 화면의 건의·요구사항
+    $('#suggest-form').addEventListener('submit', onSuggestSubmit);
+    $('#suggest-message').addEventListener('input', updateSuggestCounter);
+    // 내 정보 확인 화면의 요즘 근황 사진
+    $('#myupdate-form').addEventListener('submit', onUpdateSubmit);
+    bindPhotoPicker({
+      input: '#myupdate-photo-input',
+      button: '#myupdate-photo-btn',
+      preview: '#myupdate-photo-preview',
+      removeBtn: '#myupdate-photo-remove',
+      alt: '근황 사진',
+      placeholder: '📸',
+      setPhoto: function (v) { myUpdatePhoto = v; }
+    });
     $('#myedit-form').addEventListener('submit', onMyEditSubmit);
     $('#myedit-cancel-btn').addEventListener('click', function () {
       $('#myinfo-edit-card').hidden = true;
@@ -1847,6 +2973,29 @@
     $('#add-class-form').addEventListener('submit', onAddClassSubmit);
     $('#change-pin-form').addEventListener('submit', onChangePinSubmit);
 
+    // 학년도 추가·기본 선택 연도 지정
+    $('#year-add-form').addEventListener('submit', onYearAddSubmit);
+    $('#admin-year-default-btn').addEventListener('click', setAdminDefaultYear);
+
+    // PWA 앱 설치 버튼
+    var installBtn = $('#install-app-btn');
+    if (installBtn) installBtn.addEventListener('click', onInstallClick);
+    window.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      deferredInstallPrompt = e;
+      updateInstallButton();
+    });
+    window.addEventListener('appinstalled', function () {
+      deferredInstallPrompt = null;
+      var bar = $('#install-bar');
+      if (bar) bar.hidden = true;
+      toast('앱 설치가 완료됐어요! 홈 화면에서 만나요 📲');
+    });
+    if (window.matchMedia) {
+      var mq = window.matchMedia('(display-mode: standalone)');
+      if (mq && mq.addEventListener) mq.addEventListener('change', updateInstallButton);
+    }
+
     // 체육 시간표 교시 추가/빼기
     $('#tt-add-period').addEventListener('click', addPeriod);
     $('#tt-remove-period').addEventListener('click', removePeriod);
@@ -1892,10 +3041,10 @@
     $('#evening-mute').addEventListener('click', closeEveningModal);
     $('#evening-close').addEventListener('click', closeEveningModal);
     $('#student-evening-preview-btn').addEventListener('click', function () {
-      if (!ttClassId || !findClass(ttClassId)) { toast('먼저 위에서 반을 선택해 주세요.'); return; }
-      openEveningStudent(ttClassId, true);
+      if (!ttClassId || !findClass(studentYear, ttClassId)) { toast('먼저 위에서 반을 선택해 주세요.'); return; }
+      openEveningStudent(ttClassId, true, studentYear);
     });
-    $('#admin-evening-preview-btn').addEventListener('click', function () { openEveningAdmin(true); });
+    $('#admin-evening-preview-btn').addEventListener('click', function () { openEveningAdmin(true, adminYear); });
 
     // ESC 키로 닫기
     document.addEventListener('keydown', function (e) {
@@ -1909,6 +3058,12 @@
         closeModal('#edit-modal');
       } else if (!$('#detail-modal').hidden) {
         closeModal('#detail-modal');
+      } else if (!$('#photo-modal').hidden) {
+        closeModal('#photo-modal');
+      } else if (!$('#year-add-modal').hidden) {
+        closeModal('#year-add-modal');
+      } else if (!$('#install-guide-modal').hidden) {
+        closeModal('#install-guide-modal');
       }
     });
 
@@ -1918,24 +3073,28 @@
       db = loadDb();
       refreshClassUIs();
       if (myStudentId) renderMyInfoView();
+      if (adminLoggedIn) renderTeacherArea();
     });
   }
 
   /* ---------- 시작 ---------- */
   function init() {
+    studentYear = String(db.activeYear);
+    adminYear = String(db.activeYear);
     renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
     bindEvents();
+    updateInstallButton();
 
     try {
       var savedClass = localStorage.getItem(TT_CLASS_KEY);
-      if (savedClass && findClass(savedClass)) ttClassId = savedClass;
+      if (savedClass && findClass(studentYear, savedClass)) ttClassId = savedClass;
     } catch (e) { /* ignore */ }
 
     refreshClassUIs();
     renderTeacherArea();
 
     // 저녁 8시 이후: 저장된 반이 있고 내일 체육이 있으면 팝업
-    if (ttClassId) maybeAutoEveningStudent(ttClassId);
+    if (ttClassId) maybeAutoEveningStudent(ttClassId, studentYear);
 
     // 서비스 워커 (홈 화면에 추가/PWA 설치 지원)
     if ('serviceWorker' in navigator && location.protocol === 'https:') {

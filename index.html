@@ -11,10 +11,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="씽씽체육">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" type="image/png" href="logo.png">
-  <link rel="apple-touch-icon" href="logo.png">
-  <link rel="manifest" href="manifest.json">
-  <link rel="stylesheet" href="style.css?v=5">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=6">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=6">
+  <link rel="manifest" href="manifest.json?v=6">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
 
@@ -29,6 +29,12 @@
         <img src="teacher.jpg?v=4" alt="박대인 선생님" class="header-teacher-img" width="62" height="80">
       </button>
     </div>
+    <div class="install-bar" id="install-bar">
+      <button type="button" class="install-btn" id="install-app-btn">
+        <span class="install-btn-main">📲 앱 설치</span>
+        <span class="install-btn-sub">홈 화면에 추가</span>
+      </button>
+    </div>
     <div class="demo-banner" role="note">시안 체험 모드 (현재 기기에만 저장 · 확정 후 공용 저장소 연결 예정)</div>
   </header>
 
@@ -41,6 +47,11 @@
         <p class="card-desc">반, 이름, 사진, 연락처를 적고 나만의 4자리 비밀번호를 정해요.</p>
 
         <form id="register-form" novalidate autocomplete="off">
+          <div class="field">
+            <span class="label">학년도 <span class="req">*</span></span>
+            <div class="chip-grid year-chip-grid" id="register-year-chips" role="group" aria-label="학년도 선택"></div>
+            <p class="hint">올해 학년도를 고르고 내 정보를 등록해요. 해가 바뀌면 새 학년도를 골라요.</p>
+          </div>
           <div class="field">
             <span class="label">반 <span class="req">*</span></span>
             <div class="chip-grid" id="register-class-chips" role="group" aria-label="반 선택"></div>
@@ -94,6 +105,10 @@
 
         <form id="myinfo-form" novalidate autocomplete="off">
           <div class="field">
+            <span class="label">학년도 <span class="req">*</span></span>
+            <div class="chip-grid year-chip-grid" id="myinfo-year-chips" role="group" aria-label="학년도 선택"></div>
+          </div>
+          <div class="field">
             <span class="label">반 <span class="req">*</span></span>
             <div class="chip-grid" id="myinfo-class-chips" role="group" aria-label="반 선택"></div>
           </div>
@@ -126,6 +141,63 @@
         <div class="row-actions">
           <button type="button" class="btn btn-primary" id="myinfo-edit-btn">✏️ 수정하기</button>
           <button type="button" class="btn btn-soft" id="myinfo-logout-btn">닫기</button>
+        </div>
+
+        <!-- 본인 확인 후에만 보이는 선생님께 건의·요구사항 -->
+        <div class="sub-card" id="suggest-card">
+          <h3 class="sub-card-title">💬 선생님께 건의·요구사항 남기기</h3>
+          <p class="hint">체육 시간에 바라는 점이나 불편한 점을 선생님께 남겨요. <b>내 정보로 확인된 나만의 기록</b>이라 다른 친구에게는 보이지 않아요.</p>
+          <form id="suggest-form" novalidate autocomplete="off">
+            <div class="field">
+              <span class="label">어떤 이야기인가요? <span class="opt">(선택)</span></span>
+              <div class="chip-grid" id="suggest-category-chips" role="group" aria-label="건의 분류"></div>
+            </div>
+            <div class="field">
+              <label class="label" for="suggest-message">하고 싶은 말 <span class="req">*</span></label>
+              <textarea id="suggest-message" class="input suggest-textarea" maxlength="500" rows="4" placeholder="선생님께 하고 싶은 말을 적어 주세요"></textarea>
+              <p class="hint suggest-counter" id="suggest-counter">0 / 500자</p>
+            </div>
+            <p class="form-error" id="suggest-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary btn-block">보내기</button>
+          </form>
+
+          <div class="my-list-head">
+            <h4 class="my-list-title">내가 보낸 건의사항 <span class="my-list-count" id="my-suggest-count">0건</span></h4>
+          </div>
+          <div class="my-suggest-list" id="my-suggest-list"></div>
+          <p class="hint my-list-empty" id="my-suggest-empty">아직 보낸 건의사항이 없어요.</p>
+        </div>
+
+        <!-- 본인 확인 후에만 보이는 요즘 근황 사진 -->
+        <div class="sub-card" id="updates-card">
+          <h3 class="sub-card-title">📸 요즘 근황 올리기</h3>
+          <p class="hint">졸업하고 나서도 요즘 어떻게 지내는지 사진으로 알려 주세요. 선생님만 볼 수 있고, 내 사진은 여기에만 보여요.</p>
+          <form id="myupdate-form" novalidate autocomplete="off">
+            <div class="field">
+              <span class="label">근황 사진 <span class="req">*</span></span>
+              <div class="photo-picker">
+                <div class="photo-preview" id="myupdate-photo-preview"></div>
+                <div class="photo-picker-actions">
+                  <button type="button" class="btn btn-soft" id="myupdate-photo-btn">📷 사진 찍기 / 고르기</button>
+                  <button type="button" class="btn btn-ghost btn-small" id="myupdate-photo-remove" hidden>사진 지우기</button>
+                  <input type="file" id="myupdate-photo-input" accept="image/*" hidden>
+                  <p class="hint">사진은 최대 400px 크기로 자동 저장돼요.</p>
+                </div>
+              </div>
+            </div>
+            <div class="field">
+              <label class="label" for="myupdate-caption">한 줄 소개 <span class="opt">(선택)</span></label>
+              <textarea id="myupdate-caption" class="input suggest-textarea" maxlength="120" rows="2" placeholder="요즘 어떻게 지내나요? 한 줄 남겨 보세요 (예: 중학교 올라갔어요!)"></textarea>
+            </div>
+            <p class="form-error" id="myupdate-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary btn-block">근황 올리기</button>
+          </form>
+
+          <div class="my-list-head">
+            <h4 class="my-list-title">내가 올린 근황 <span class="my-list-count" id="my-updates-count">0장</span></h4>
+          </div>
+          <div class="my-updates-list" id="my-updates-list"></div>
+          <p class="hint my-list-empty" id="my-updates-empty">아직 올린 근황 사진이 없어요.</p>
         </div>
       </div>
 
@@ -177,7 +249,11 @@
     <section class="tab-panel" id="panel-timetable" aria-labelledby="nav-timetable" hidden>
       <div class="card">
         <h2 class="card-title"><span class="step-dot">3</span>체육 시간표</h2>
-        <p class="card-desc">반을 고르면 이번 주 체육 시간표를 볼 수 있어요. 친구들의 개인정보는 보이지 않아요.</p>
+        <p class="card-desc">학년도와 반을 고르면 이번 주 체육 시간표를 볼 수 있어요. 친구들의 개인정보는 보이지 않아요.</p>
+        <div class="field">
+          <span class="label">학년도</span>
+          <div class="chip-grid year-chip-grid" id="timetable-year-chips" role="group" aria-label="학년도 선택"></div>
+        </div>
         <div class="chip-grid" id="timetable-class-chips" role="group" aria-label="반 선택"></div>
         <p class="hint" id="timetable-hint">반을 선택하면 오늘 체육이 있는지와 주간 시간표가 나타나요.</p>
         <button type="button" class="btn btn-soft btn-small btn-block tt-preview-btn" id="student-evening-preview-btn">🌙 내일 체육 팝업 미리보기</button>
@@ -221,9 +297,21 @@
           <div class="seg-control" role="tablist" aria-label="박대인 선생님 화면 메뉴">
             <button type="button" class="seg-btn is-active" data-admin-view="faces" role="tab" aria-selected="true">얼굴·이름</button>
             <button type="button" class="seg-btn" data-admin-view="timetable" role="tab" aria-selected="false">체육 시간표</button>
+            <button type="button" class="seg-btn" data-admin-view="suggest" role="tab" aria-selected="false">건의사항<span class="seg-count" id="admin-suggest-count" hidden></span></button>
+            <button type="button" class="seg-btn" data-admin-view="updates" role="tab" aria-selected="false">근황 소식<span class="seg-count" id="admin-update-count" hidden></span></button>
             <button type="button" class="seg-btn" data-admin-view="settings" role="tab" aria-selected="false">반 설정</button>
           </div>
           <button type="button" class="btn btn-ghost btn-small" id="teacher-logout-btn">잠금</button>
+        </div>
+
+        <!-- 학년도별 보기 (관리자 최상단) -->
+        <div class="card year-admin-card" id="admin-year-card">
+          <div class="year-admin-head">
+            <h3 class="section-title year-admin-title">📅 학년도별 보기</h3>
+            <span class="year-default-note" id="admin-year-default-note">학생 기본 선택 연도: 2026년</span>
+          </div>
+          <div class="chip-grid year-chip-grid" id="admin-year-pills" role="group" aria-label="학년도 선택"></div>
+          <button type="button" class="btn btn-soft btn-small btn-block year-default-btn" id="admin-year-default-btn">⭐ 학생 기본 선택 연도로 지정</button>
         </div>
 
         <!-- 오늘의 체육 (관리자 상단) -->
@@ -236,6 +324,7 @@
         <!-- 얼굴·이름 보기 -->
         <div id="admin-view-faces">
           <div class="card admin-toolbar">
+            <div class="admin-year-heading" id="admin-year-heading">2026년 학생 목록</div>
             <div class="class-filter" id="admin-class-filter" role="group" aria-label="반 필터"></div>
             <div class="memorize-row">
               <div class="memorize-text">
@@ -257,7 +346,7 @@
         <!-- 체육 시간표 편집 -->
         <div id="admin-view-timetable" hidden>
           <div class="card">
-            <h3 class="section-title">🗓️ 주간 체육 시간표 편집</h3>
+            <h3 class="section-title" id="admin-tt-title">🗓️ 주간 체육 시간표 편집</h3>
             <p class="hint">칸을 누르고 체육 수업이 있는 반을 고르면 바로 저장돼요. 빈칸은 ‘수업 없음’이에요.</p>
             <div class="tt-scroll"><table class="tt-table tt-edit" id="admin-tt-table"></table></div>
             <div class="tt-period-actions">
@@ -268,10 +357,36 @@
           </div>
         </div>
 
+        <!-- 건의사항 확인·답변 -->
+        <div id="admin-view-suggest" hidden>
+          <div class="card">
+            <h3 class="section-title" id="admin-suggest-title">💬 건의사항</h3>
+            <p class="hint" id="admin-suggest-summary"></p>
+          </div>
+          <div class="suggest-list" id="admin-suggest-list"></div>
+          <div class="empty-state" id="admin-suggest-empty" hidden>
+            <div class="empty-emoji" aria-hidden="true">💬</div>
+            <p class="empty-text"></p>
+          </div>
+        </div>
+
+        <!-- 근황 소식 -->
+        <div id="admin-view-updates" hidden>
+          <div class="card">
+            <h3 class="section-title" id="admin-updates-title">📸 근황 소식</h3>
+            <p class="hint" id="admin-updates-summary"></p>
+          </div>
+          <div class="updates-list" id="admin-updates-list"></div>
+          <div class="empty-state" id="admin-updates-empty" hidden>
+            <div class="empty-emoji" aria-hidden="true">📸</div>
+            <p class="empty-text"></p>
+          </div>
+        </div>
+
         <!-- 반 설정 관리 -->
         <div id="admin-view-settings" hidden>
           <div class="card">
-            <h3 class="section-title">➕ 반 추가</h3>
+            <h3 class="section-title">➕ 반 추가 <span class="section-sub" id="add-class-year-note"></span></h3>
             <form id="add-class-form" novalidate autocomplete="off">
               <div class="inline-fields">
                 <div class="field field-grow">
@@ -296,7 +411,7 @@
           </div>
 
           <div class="card">
-            <h3 class="section-title">📋 반 목록</h3>
+            <h3 class="section-title" id="admin-class-list-title">📋 반 목록</h3>
             <p class="hint">학생이 등록된 반은 삭제할 수 없어요. 학생을 옮기거나 삭제한 뒤 다시 시도해 주세요.</p>
             <ul class="class-manage-list" id="class-manage-list"></ul>
           </div>
@@ -412,6 +527,61 @@
     </div>
   </div>
 
+  <!-- ============ 사진 크게 보기 모달 ============ -->
+  <div class="modal-backdrop" id="photo-modal" hidden>
+    <div class="modal photo-modal" role="dialog" aria-modal="true" aria-label="사진 크게 보기">
+      <button type="button" class="modal-close" data-close="#photo-modal" aria-label="닫기">✕</button>
+      <img id="photo-modal-img" class="photo-modal-img" alt="사진 크게 보기">
+      <p class="photo-modal-caption" id="photo-modal-caption" hidden></p>
+    </div>
+  </div>
+
+  <!-- ============ 학년도 추가 모달 ============ -->
+  <div class="modal-backdrop" id="year-add-modal" hidden>
+    <div class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="year-add-title">
+      <button type="button" class="modal-close" data-close="#year-add-modal" aria-label="닫기">✕</button>
+      <h2 class="modal-title" id="year-add-title">📅 새 학년도 추가</h2>
+      <p class="card-desc">새 해 아이들을 위한 학년도를 만들어요. ‘5학년 1반’~‘6반’이 자동으로 준비돼요.</p>
+      <form id="year-add-form" novalidate autocomplete="off">
+        <div class="field">
+          <label class="label" for="year-add-input">연도 (숫자 4자리)</label>
+          <input id="year-add-input" class="input" type="text" inputmode="numeric" maxlength="4" placeholder="예) 2028" autocomplete="off">
+        </div>
+        <p class="form-error" id="year-add-error" role="alert" hidden></p>
+        <div class="row-actions">
+          <button type="submit" class="btn btn-primary">추가하기</button>
+          <button type="button" class="btn btn-soft" data-close="#year-add-modal">취소</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ============ 앱 설치 안내 모달 ============ -->
+  <div class="modal-backdrop" id="install-guide-modal" hidden>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="install-guide-title">
+      <button type="button" class="modal-close" data-close="#install-guide-modal" aria-label="닫기">✕</button>
+      <h2 class="modal-title" id="install-guide-title">📲 홈 화면에 앱 설치하기</h2>
+      <p class="card-desc">아래 순서대로 하면 우리 반 앱을 핸드폰 바탕화면에 앱처럼 설치할 수 있어요.</p>
+      <ol class="install-steps">
+        <li class="install-step">
+          <div class="install-step-head"><span class="install-step-badge">1</span>삼성 인터넷</div>
+          <p>아래 <b>≡</b> 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b></p>
+        </li>
+        <li class="install-step">
+          <div class="install-step-head"><span class="install-step-badge">2</span>크롬 (갤럭시)</div>
+          <p>오른쪽 위 <b>⋮</b> 메뉴 → <b>홈 화면에 추가</b> (또는 <b>앱 설치</b>)</p>
+        </li>
+        <li class="install-step">
+          <div class="install-step-head"><span class="install-step-badge">3</span>아이폰 사파리</div>
+          <p>아래 공유 버튼 <b>□↑</b> → <b>홈 화면에 추가</b></p>
+        </li>
+      </ol>
+      <div class="row-actions">
+        <button type="button" class="btn btn-primary" data-close="#install-guide-modal">확인</button>
+      </div>
+    </div>
+  </div>
+
   <!-- ============ 시간표 반 선택 모달 ============ -->
   <div class="modal-backdrop" id="tt-picker-modal" hidden>
     <div class="modal" role="dialog" aria-modal="true" aria-labelledby="tt-picker-title">
@@ -462,6 +632,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="app.js?v=5"></script>
+  <script src="app.js?v=6"></script>
 </body>
 </html>
