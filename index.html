@@ -11,16 +11,16 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="씽씽체육">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=8">
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=8">
-  <link rel="manifest" href="manifest.json?v=8">
-  <link rel="stylesheet" href="style.css?v=8">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=9">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=9">
+  <link rel="manifest" href="manifest.json?v=9">
+  <link rel="stylesheet" href="style.css?v=9">
 </head>
 <body>
 
   <header class="app-header">
     <div class="header-inner">
-      <img src="school-logo.png?v=8" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
+      <img src="school-logo.png?v=9" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
       <div class="app-title-wrap">
         <h1 class="app-title">포천초 씽씽체육</h1>
         <p class="app-subtitle">신나는 체육 시간, 우리 반 친구들!</p>
@@ -84,6 +84,11 @@
           </div>
 
           <div class="field">
+            <label class="label" for="register-sns">SNS (인스타 · 카톡 아이디 등) <span class="opt">(선택)</span></label>
+            <input id="register-sns" class="input" type="text" maxlength="100" placeholder="예) 인스타 @hong_pe / 카톡 hong123" autocomplete="off">
+          </div>
+
+          <div class="field">
             <label class="label" for="register-pin">비밀번호 (숫자 4자리) <span class="req">*</span></label>
             <input id="register-pin" class="input input-pin" type="password" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" placeholder="••••" autocomplete="new-password">
             <p class="hint">‘내 정보 확인·수정’에서 내 정보를 볼 때 쓰는 나만의 숫자 4자리예요.</p>
@@ -131,6 +136,7 @@
         <dl class="info-list">
           <div class="info-row"><dt>전화번호</dt><dd id="myinfo-phone"></dd></div>
           <div class="info-row"><dt>주소</dt><dd id="myinfo-address"></dd></div>
+          <div class="info-row"><dt>SNS</dt><dd id="myinfo-sns"></dd></div>
         </dl>
         <div class="row-actions">
           <button type="button" class="btn btn-primary" id="myinfo-edit-btn">✏️ 수정하기</button>
@@ -224,6 +230,10 @@
           <div class="field">
             <label class="label" for="myedit-address">주소 <span class="opt">(선택)</span></label>
             <input id="myedit-address" class="input" type="text" maxlength="100" placeholder="예) 포천시 군내면 ...">
+          </div>
+          <div class="field">
+            <label class="label" for="myedit-sns">SNS (인스타 · 카톡 아이디 등) <span class="opt">(선택)</span></label>
+            <input id="myedit-sns" class="input" type="text" maxlength="100" placeholder="예) 인스타 @hong_pe / 카톡 hong123">
           </div>
           <div class="field">
             <label class="label" for="myedit-pin">새 비밀번호 (바꿀 때만 입력)</label>
@@ -462,6 +472,7 @@
       <dl class="info-list">
         <div class="info-row"><dt>전화번호</dt><dd id="detail-phone"></dd></div>
         <div class="info-row"><dt>주소</dt><dd id="detail-address"></dd></div>
+        <div class="info-row"><dt>SNS</dt><dd id="detail-sns"></dd></div>
       </dl>
       <div class="row-actions">
         <button type="button" class="btn btn-primary" id="detail-edit-btn">✏️ 수정</button>
@@ -502,6 +513,10 @@
         <div class="field">
           <label class="label" for="edit-address">주소 <span class="opt">(선택)</span></label>
           <input id="edit-address" class="input" type="text" maxlength="100">
+        </div>
+        <div class="field">
+          <label class="label" for="edit-sns">SNS (인스타 · 카톡 아이디 등) <span class="opt">(선택)</span></label>
+          <input id="edit-sns" class="input" type="text" maxlength="100">
         </div>
         <div class="field">
           <label class="label" for="edit-pin">새 비밀번호 (바꿀 때만 입력)</label>
@@ -622,6 +637,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="app.js?v=8"></script>
+  <script src="app.js?v=9"></script>
 </body>
 </html>

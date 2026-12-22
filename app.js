@@ -103,6 +103,7 @@
               photo: typeof s.photo === 'string' ? s.photo : '',
               phone: typeof s.phone === 'string' ? s.phone : '',
               address: typeof s.address === 'string' ? s.address : '',
+              sns: typeof s.sns === 'string' ? s.sns.slice(0, 100) : '',
               pin: /^\d{4}$/.test(String(s.pin)) ? String(s.pin) : '0000',
               createdAt: s.createdAt || Date.now(),
               updatedAt: s.updatedAt || Date.now()
@@ -700,6 +701,7 @@
     var name = $('#register-name').value.trim().replace(/\s+/g, ' ');
     var phone = $('#register-phone').value.trim();
     var address = $('#register-address').value.trim();
+    var sns = $('#register-sns').value.trim().slice(0, 100);
     var pin = $('#register-pin').value.trim();
     var data = yd(studentYear);
 
@@ -724,6 +726,7 @@
       photo: registerPhoto,
       phone: phone,
       address: address,
+      sns: sns,
       pin: pin,
       createdAt: Date.now(),
       updatedAt: Date.now()
@@ -820,6 +823,7 @@
     $('#myinfo-view-name').textContent = stu.name;
     $('#myinfo-phone').textContent = stu.phone || '입력하지 않았어요';
     $('#myinfo-address').textContent = stu.address || '입력하지 않았어요';
+    $('#myinfo-sns').textContent = stu.sns || '입력하지 않았어요';
     renderPhotoBox($('#myinfo-photo-box'), stu.photo, stu.name + ' 사진', '🙂');
     paintSuggestCategoryChips();
     renderStudentSuggestions();
@@ -838,6 +842,7 @@
     $('#myedit-name').value = stu.name;
     $('#myedit-phone').value = stu.phone;
     $('#myedit-address').value = stu.address;
+    $('#myedit-sns').value = stu.sns || '';
     $('#myedit-pin').value = '';
     hideError($('#myedit-error'));
     paintMyEditClasses();
@@ -856,6 +861,7 @@
     var name = $('#myedit-name').value.trim().replace(/\s+/g, ' ');
     var phone = $('#myedit-phone').value.trim();
     var address = $('#myedit-address').value.trim();
+    var sns = $('#myedit-sns').value.trim().slice(0, 100);
     var newPin = $('#myedit-pin').value.trim();
     var data = yd(yr);
 
@@ -867,11 +873,12 @@
     if (dup) return showError(errEl, '그 반에 같은 이름이 이미 있어요. 반이나 이름을 다시 확인해 주세요.');
     if (newPin && !/^\d{4}$/.test(newPin)) return showError(errEl, '새 비밀번호는 숫자 4자리로 입력해 주세요.');
 
-    var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, pin: stu.pin, photo: stu.photo, updatedAt: stu.updatedAt };
+    var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, sns: stu.sns, pin: stu.pin, photo: stu.photo, updatedAt: stu.updatedAt };
     stu.name = name;
     stu.classId = myEditClassId;
     stu.phone = phone;
     stu.address = address;
+    stu.sns = sns;
     if (newPin) stu.pin = newPin;
     if (myEditPhotoChanged) stu.photo = myEditPhoto;
     stu.updatedAt = Date.now();
@@ -1553,6 +1560,14 @@
         card.appendChild(tag);
       }
 
+      // SNS · 카톡 ID 는 적어 둔 학생만 조용히 보여 주고, 이름 외우기 모드에서는 힌트가 되지 않게 숨긴다.
+      if (stu.sns && !memorizeMode) {
+        var snsTag = document.createElement('div');
+        snsTag.className = 'student-sns-tag';
+        snsTag.textContent = '💬 ' + stu.sns;
+        card.appendChild(snsTag);
+      }
+
       card.addEventListener('click', function () { onStudentCardClick(stu.id); });
       grid.appendChild(card);
     });
@@ -1596,6 +1611,7 @@
     $('#detail-name').textContent = stu.name;
     $('#detail-phone').textContent = stu.phone || '입력하지 않았어요';
     $('#detail-address').textContent = stu.address || '입력하지 않았어요';
+    $('#detail-sns').textContent = stu.sns || '입력하지 않았어요';
     renderPhotoBox($('#detail-photo-box'), stu.photo, stu.name + ' 사진', '🙂');
     openModal('#detail-modal');
   }
@@ -1643,6 +1659,7 @@
     $('#edit-class').value = stu.classId;
     $('#edit-phone').value = stu.phone;
     $('#edit-address').value = stu.address;
+    $('#edit-sns').value = stu.sns || '';
     $('#edit-pin').value = '';
     hideError($('#edit-error'));
 
@@ -1659,6 +1676,7 @@
     var classId = $('#edit-class').value;
     var phone = $('#edit-phone').value.trim();
     var address = $('#edit-address').value.trim();
+    var sns = $('#edit-sns').value.trim().slice(0, 100);
     var pin = $('#edit-pin').value.trim();
     var data = yd(adminYear);
 
@@ -1670,11 +1688,12 @@
     if (dup) return showError(errEl, '그 반에 같은 이름이 이미 있어요.');
     if (pin && !/^\d{4}$/.test(pin)) return showError(errEl, '새 비밀번호는 숫자 4자리로 입력해 주세요.');
 
-    var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, pin: stu.pin, photo: stu.photo, updatedAt: stu.updatedAt };
+    var backup = { name: stu.name, classId: stu.classId, phone: stu.phone, address: stu.address, sns: stu.sns, pin: stu.pin, photo: stu.photo, updatedAt: stu.updatedAt };
     stu.name = name;
     stu.classId = classId;
     stu.phone = phone;
     stu.address = address;
+    stu.sns = sns;
     if (pin) stu.pin = pin;
     if (editPhotoChanged) stu.photo = editPhoto;
     stu.updatedAt = Date.now();
