@@ -11,16 +11,16 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="씽씽체육">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=7">
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=7">
-  <link rel="manifest" href="manifest.json?v=7">
-  <link rel="stylesheet" href="style.css?v=7">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=8">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=8">
+  <link rel="manifest" href="manifest.json?v=8">
+  <link rel="stylesheet" href="style.css?v=8">
 </head>
 <body>
 
   <header class="app-header">
     <div class="header-inner">
-      <img src="school-logo.png?v=7" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
+      <img src="school-logo.png?v=8" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
       <div class="app-title-wrap">
         <h1 class="app-title">포천초 씽씽체육</h1>
         <p class="app-subtitle">신나는 체육 시간, 우리 반 친구들!</p>
@@ -48,9 +48,7 @@
 
         <form id="register-form" novalidate autocomplete="off">
           <div class="field">
-            <span class="label">학년도 <span class="req">*</span></span>
-            <div class="chip-grid year-chip-grid" id="register-year-chips" role="group" aria-label="학년도 선택"></div>
-            <p class="hint">올해 학년도를 고르고 내 정보를 등록해요. 해가 바뀌면 새 학년도를 골라요.</p>
+            <p class="hint" id="register-year-note">올해 학년도에 자동으로 저장돼요.</p>
           </div>
           <div class="field">
             <span class="label">반 <span class="req">*</span></span>
@@ -105,10 +103,6 @@
 
         <form id="myinfo-form" novalidate autocomplete="off">
           <div class="field">
-            <span class="label">학년도 <span class="req">*</span></span>
-            <div class="chip-grid year-chip-grid" id="myinfo-year-chips" role="group" aria-label="학년도 선택"></div>
-          </div>
-          <div class="field">
             <span class="label">반 <span class="req">*</span></span>
             <div class="chip-grid" id="myinfo-class-chips" role="group" aria-label="반 선택"></div>
           </div>
@@ -140,7 +134,7 @@
         </dl>
         <div class="row-actions">
           <button type="button" class="btn btn-primary" id="myinfo-edit-btn">✏️ 수정하기</button>
-          <button type="button" class="btn btn-soft" id="myinfo-logout-btn">닫기</button>
+          <button type="button" class="btn btn-soft btn-small myinfo-logout-btn" id="myinfo-logout-btn" aria-label="다른 학생으로 로그인 / 로그아웃">다른 학생 / 로그아웃</button>
         </div>
 
         <!-- 본인 확인 후에만 보이는 선생님께 건의·요구사항 -->
@@ -249,11 +243,7 @@
     <section class="tab-panel" id="panel-timetable" aria-labelledby="nav-timetable" hidden>
       <div class="card">
         <h2 class="card-title"><span class="step-dot">3</span>체육 시간표</h2>
-        <p class="card-desc">학년도와 반을 고르면 이번 주 체육 시간표를 볼 수 있어요. 친구들의 개인정보는 보이지 않아요.</p>
-        <div class="field">
-          <span class="label">학년도</span>
-          <div class="chip-grid year-chip-grid" id="timetable-year-chips" role="group" aria-label="학년도 선택"></div>
-        </div>
+        <p class="card-desc">반을 고르면 이번 주 체육 시간표를 볼 수 있어요. 친구들의 개인정보는 보이지 않아요.</p>
         <div class="chip-grid" id="timetable-class-chips" role="group" aria-label="반 선택"></div>
         <p class="hint" id="timetable-hint">반을 선택하면 오늘 체육이 있는지와 주간 시간표가 나타나요.</p>
         <button type="button" class="btn btn-soft btn-small btn-block tt-preview-btn" id="student-evening-preview-btn">🌙 내일 체육 팝업 미리보기</button>
@@ -308,10 +298,10 @@
         <div class="card year-admin-card" id="admin-year-card">
           <div class="year-admin-head">
             <h3 class="section-title year-admin-title">📅 학년도별 보기</h3>
-            <span class="year-default-note" id="admin-year-default-note">학생 기본 선택 연도: 2026년</span>
+            <span class="year-default-note" id="admin-year-default-note">학생 기본 연도: 2026년 (올해 자동)</span>
           </div>
           <div class="chip-grid year-chip-grid" id="admin-year-pills" role="group" aria-label="학년도 선택"></div>
-          <button type="button" class="btn btn-soft btn-small btn-block year-default-btn" id="admin-year-default-btn">⭐ 학생 기본 선택 연도로 지정</button>
+          <button type="button" class="btn btn-soft btn-small btn-block year-default-btn" id="admin-year-default-btn">⭐ 학생 기본 연도로 지정</button>
         </div>
 
         <!-- 오늘의 체육 (관리자 상단) -->
@@ -632,6 +622,6 @@
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
 
-  <script src="app.js?v=7"></script>
+  <script src="app.js?v=8"></script>
 </body>
 </html>

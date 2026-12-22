@@ -363,11 +363,18 @@ main {
 
 .row-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin-top: 16px;
 }
 
 .row-actions .btn { flex: 1 1 0; }
+
+.row-actions .myinfo-logout-btn {
+  flex: 0 0 auto;
+  font-size: 13px;
+  padding: 8px 12px;
+}
 
 /* ---------- 반 선택 칩 ---------- */
 .chip-grid, .class-filter {

@@ -6,6 +6,7 @@
   'use strict';
 
   var STORAGE_KEY = 'pocheon-pe-v1';
+  var STUDENT_KEY = 'pocheon_pe_current_student';
   var MAX_PHOTO_DIM = 400;
   var PHOTO_QUALITY = 0.82;
   var MAX_PERIODS = 10;
@@ -64,7 +65,7 @@
   function defaultDb() {
     var years = {};
     BASE_YEARS.concat([currentCalendarYear()]).forEach(function (y) { ensureYearIn(years, y); });
-    return { adminPin: '1234', activeYear: currentCalendarYear(), years: years };
+    return { adminPin: '1234', activeYear: currentCalendarYear(), defaultYearExplicit: false, years: years };
   }
 
   /* 연도 하나의 데이터를 정리한다.
@@ -209,7 +210,13 @@
       var activeYear = /^\d{4}$/.test(String(parsed.activeYear)) ? String(parsed.activeYear) : currentCalendarYear();
       ensureYearIn(years, activeYear);
 
-      return { adminPin: adminPin, activeYear: activeYear, years: years };
+      // v6 이하 데이터에는 ‘관리자가 기본 연도를 직접 지정했는지’가 없다.
+      // 저장된 기본 연도가 지금 연도와 다르면 관리자가 직접 고른 것으로 본다.
+      var defaultYearExplicit = (typeof parsed.defaultYearExplicit === 'boolean')
+        ? parsed.defaultYearExplicit
+        : (activeYear !== currentCalendarYear());
+
+      return { adminPin: adminPin, activeYear: activeYear, defaultYearExplicit: defaultYearExplicit, years: years };
     } catch (e) {
       return defaultDb();
     }
@@ -239,6 +246,13 @@
 
   function yearList() {
     return Object.keys(db.years).filter(function (y) { return /^\d{4}$/.test(y); }).sort();
+  }
+
+  /* 학생 화면의 기준 학년도: 선생님이 직접 정한 기본 연도가 있으면 그 연도, 없으면 올해 연도.
+     학생 화면에는 학년도 선택이 없고 항상 이 연도를 쓴다. */
+  function activeStudentYear() {
+    if (db.defaultYearExplicit && /^\d{4}$/.test(String(db.activeYear))) return String(db.activeYear);
+    return currentCalendarYear();
   }
 
   function suggestionsOfYear(year) {
@@ -295,7 +309,7 @@
   /* ---------- 상태 ---------- */
   var activeTab = 'register';
 
-  var studentYear = String(db.activeYear);   // 학생 화면(등록·내 정보·시간표·건의)에서 고른 학년도
+  var studentYear = String(db.activeYear);   // 학생 화면(등록·시간표)의 기준 학년도 — 항상 activeStudentYear()로 맞춘다
   var adminYear = String(db.activeYear);     // 박대인 선생님 화면에서 보고 있는 학년도
 
   var registerClassId = null;
@@ -306,6 +320,7 @@
 
   var myClassId = null;
   var myStudentId = null;      // 지금 로그인해서 보고 있는 학생 id
+  var myStudentYear = null;    // 그 학생 기록이 들어 있는 학년도 (졸업생은 지난 학년도일 수 있음)
   var myEditClassId = null;
   var myEditPhoto = '';
   var myEditPhotoChanged = false;
@@ -492,7 +507,7 @@
         cnt.textContent = yd(y).students.length + '명';
         btn.appendChild(cnt);
       }
-      if (opts && opts.showDefault && y === String(db.activeYear)) {
+      if (opts && opts.showDefault && y === activeStudentYear()) {
         var star = document.createElement('span');
         star.className = 'year-default-tag';
         star.textContent = '기본';
@@ -511,30 +526,10 @@
     }
   }
 
-  function paintStudentYearChips() {
-    renderYearChips($('#register-year-chips'), studentYear, pickStudentYear, { counts: false });
-    renderYearChips($('#myinfo-year-chips'), studentYear, pickStudentYear, { counts: false });
-    renderYearChips($('#timetable-year-chips'), studentYear, pickStudentYear, { counts: false });
-  }
-
-  function pickStudentYear(y) {
-    if (!db.years[y]) ensureYear(y);
-    if (studentYear === y) return;
-    studentYear = y;
-    if (registerClassId && !findClass(studentYear, registerClassId)) registerClassId = null;
-    if (myClassId && !findClass(studentYear, myClassId)) myClassId = null;
-    if (myEditClassId && !findClass(studentYear, myEditClassId)) myEditClassId = null;
-    hideError($('#register-error'));
-    hideError($('#myinfo-error'));
-    paintStudentYearChips();
-    refreshClassUIs();
-  }
-
   /* ---------- 반 칩 렌더 ---------- */
-  function renderClassChips(container, year, selectedId, onPick) {
+  function renderClassOptions(container, classes, selectedId, onPick) {
     if (!container) return;
     container.textContent = '';
-    var classes = sortedClasses(year);
     if (!classes.length) {
       var p = document.createElement('p');
       p.className = 'hint';
@@ -554,6 +549,25 @@
     });
   }
 
+  function renderClassChips(container, year, selectedId, onPick) {
+    renderClassOptions(container, sortedClasses(year), selectedId, onPick);
+  }
+
+  /* 내 정보 로그인은 학년도를 고르지 않으므로, 모든 학년도의 반을 합쳐서 보여 준다. */
+  function allClassOptions() {
+    var seen = {};
+    var list = [];
+    yearList().forEach(function (y) {
+      yd(y).classes.forEach(function (c) {
+        if (seen[c.id]) return;
+        seen[c.id] = true;
+        list.push(c);
+      });
+    });
+    list.sort(function (a, b) { return a.grade - b.grade || a.classNo - b.classNo; });
+    return list;
+  }
+
   function paintRegisterClasses() {
     renderClassChips($('#register-class-chips'), studentYear, registerClassId, function (id) {
       registerClassId = id;
@@ -563,7 +577,7 @@
   }
 
   function paintMyinfoClasses() {
-    renderClassChips($('#myinfo-class-chips'), studentYear, myClassId, function (id) {
+    renderClassOptions($('#myinfo-class-chips'), allClassOptions(), myClassId, function (id) {
       myClassId = id;
       hideError($('#myinfo-error'));
       paintMyinfoClasses();
@@ -571,7 +585,7 @@
   }
 
   function paintMyEditClasses() {
-    renderClassChips($('#myedit-class-chips'), studentYear, myEditClassId, function (id) {
+    renderClassChips($('#myedit-class-chips'), myStudentYear || studentYear, myEditClassId, function (id) {
       myEditClassId = id;
       hideError($('#myedit-error'));
       paintMyEditClasses();
@@ -592,12 +606,51 @@
     if (current && findClass(adminYear, current)) sel.value = current;
   }
 
+  /* ---------- 이 기기에 기억된 학생 (내 정보 자동 열기) ---------- */
+  function rememberStudent(year, id) {
+    try {
+      localStorage.setItem(STUDENT_KEY, JSON.stringify({ year: String(year), studentId: String(id) }));
+    } catch (e) { /* ignore */ }
+  }
+
+  function clearRememberedStudent() {
+    try { localStorage.removeItem(STUDENT_KEY); } catch (e) { /* ignore */ }
+    myStudentId = null;
+    myStudentYear = null;
+  }
+
+  function restoreRememberedStudent() {
+    var raw = null;
+    try { raw = localStorage.getItem(STUDENT_KEY); } catch (e) { return false; }
+    if (!raw) return false;
+    var saved = null;
+    try { saved = JSON.parse(raw); } catch (e2) { saved = null; }
+    if (!saved || typeof saved !== 'object') {
+      try { localStorage.removeItem(STUDENT_KEY); } catch (e3) { /* ignore */ }
+      return false;
+    }
+    var y = String(saved.year || '');
+    var id = String(saved.studentId || '');
+    var stu = (id && db.years[y]) ? findStudent(y, id) : null;
+    if (!stu) {
+      // 선생님이 지운 학생이거나 잘못된 기록이면 조용히 지운다.
+      try { localStorage.removeItem(STUDENT_KEY); } catch (e4) { /* ignore */ }
+      return false;
+    }
+    myStudentYear = y;
+    myStudentId = id;
+    return true;
+  }
+
   /* ---------- 탭 ---------- */
   function switchTab(tab) {
     if (activeTab === 'myinfo' && tab !== 'myinfo') {
-      var viewed = findStudent(studentYear, myStudentId);
-      if (viewed && findClass(studentYear, viewed.classId)) { ttClassId = viewed.classId; persistTtClass(); }
-      closeMyInfo();
+      if (myStudentId) {
+        var viewed = findStudent(myStudentYear, myStudentId);
+        if (viewed && findClass(studentYear, viewed.classId)) { ttClassId = viewed.classId; persistTtClass(); }
+      }
+      // 기억된 학생은 그대로 둔다 — 다시 ‘내 정보’ 탭을 열면 바로 자기 정보가 보이도록
+      $('#myinfo-edit-card').hidden = true;
     }
     activeTab = tab;
 
@@ -616,10 +669,26 @@
     var headerTeacher = $('#header-teacher-btn');
     if (headerTeacher) headerTeacher.classList.toggle('is-active', tab === 'teacher');
 
-    if (tab === 'register' || tab === 'myinfo') paintStudentYearChips();
+    if (tab === 'myinfo') enterMyInfoTab();
     if (tab === 'teacher') renderTeacherArea();
     if (tab === 'timetable') renderStudentTimetable();
     window.scrollTo(0, 0);
+  }
+
+  /* ‘내 정보’ 탭에 들어오면: 기억된 학생이 있으면 로그인 없이 바로 그 학생의 정보를 연다. */
+  function enterMyInfoTab() {
+    if (myStudentId && findStudent(myStudentYear, myStudentId)) {
+      $('#myinfo-login-card').hidden = true;
+      $('#myinfo-edit-card').hidden = true;
+      $('#myinfo-view-card').hidden = false;
+      renderMyInfoView();
+    } else {
+      if (myStudentId) clearRememberedStudent();
+      $('#myinfo-view-card').hidden = true;
+      $('#myinfo-edit-card').hidden = true;
+      $('#myinfo-login-card').hidden = false;
+      paintMyinfoClasses();
+    }
   }
 
   /* =========================================================
@@ -635,7 +704,7 @@
     var data = yd(studentYear);
 
     if (!registerClassId || !findClass(studentYear, registerClassId)) {
-      return showError(errEl, studentYear + '년 학년도의 반을 선택해 주세요.');
+      return showError(errEl, '반을 선택해 주세요.');
     }
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
     if (!/^\d{4}$/.test(pin)) return showError(errEl, '비밀번호는 숫자 4자리로 정해 주세요.');
@@ -644,7 +713,7 @@
       return s.classId === registerClassId && s.name === name;
     });
     if (dup) {
-      return showError(errEl, studentYear + '년 같은 반에 같은 이름이 이미 등록되어 있어요. ‘내 정보 확인’ 탭에서 비밀번호로 확인해 주세요.');
+      return showError(errEl, '같은 반에 같은 이름이 이미 등록되어 있어요. ‘내 정보 확인’ 탭에서 비밀번호로 확인해 주세요.');
     }
 
     var stu = {
@@ -671,7 +740,12 @@
     renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
     $('#register-photo-remove').hidden = true;
 
-    toast('등록 완료! ' + studentYear + '년 · ' + name + ' 학생의 정보가 저장됐어요 🎉');
+    // 이 기기에 방금 등록한 학생을 기억해 둔다 → ‘내 정보’ 탭에서 바로 자기 정보가 열린다.
+    rememberStudent(studentYear, stu.id);
+    myStudentYear = studentYear;
+    myStudentId = stu.id;
+
+    toast('등록 완료! ' + name + ' 학생의 정보가 저장됐어요 🎉');
     if (adminLoggedIn) { renderAdminYearBar(); renderAdminFilter(); renderStudentGrid(); renderClassManageList(); }
     var nameInput = $('#register-name');
     if (nameInput) nameInput.focus();
@@ -680,28 +754,42 @@
   /* =========================================================
      탭 2: 내 정보 확인·수정
      ========================================================= */
+  /* 내 정보 로그인: 학년도를 따로 고르지 않아도 되도록 모든 학년도에서 찾는다.
+     같은 반·이름·비밀번호가 여러 학년도에 있으면 올해(기본) 학년도를 먼저, 그다음 최근 연도부터 본다. */
+  function studentLookupYears() {
+    var active = activeStudentYear();
+    var rest = yearList().filter(function (y) { return y !== active; }).sort().reverse();
+    return [active].concat(rest);
+  }
+
   function onMyinfoSubmit(e) {
     e.preventDefault();
     var errEl = $('#myinfo-error');
     var name = $('#myinfo-name').value.trim().replace(/\s+/g, ' ');
     var pin = $('#myinfo-pin').value.trim();
-    var data = yd(studentYear);
 
-    if (!myClassId || !findClass(studentYear, myClassId)) return showError(errEl, studentYear + '년 학년도의 반을 선택해 주세요.');
+    if (!myClassId) return showError(errEl, '반을 선택해 주세요.');
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
     if (!/^\d{4}$/.test(pin)) return showError(errEl, '비밀번호 4자리를 입력해 주세요.');
 
     var stu = null;
-    for (var i = 0; i < data.students.length; i++) {
-      var s = data.students[i];
-      if (s.classId === myClassId && s.name === name && s.pin === pin) { stu = s; break; }
+    var foundYear = null;
+    var years = studentLookupYears();
+    for (var yi = 0; yi < years.length && !stu; yi++) {
+      var list = yd(years[yi]).students;
+      for (var i = 0; i < list.length; i++) {
+        var s = list[i];
+        if (s.classId === myClassId && s.name === name && s.pin === pin) { stu = s; foundYear = years[yi]; break; }
+      }
     }
     if (!stu) {
-      return showError(errEl, studentYear + '년 학년도에서 입력한 정보와 일치하는 학생을 찾지 못했어요. 학년도, 반, 이름, 비밀번호를 다시 확인해 주세요.');
+      return showError(errEl, '입력한 반, 이름, 비밀번호와 일치하는 학생을 찾지 못했어요. 다시 확인해 주세요.');
     }
 
     hideError(errEl);
     myStudentId = stu.id;
+    myStudentYear = foundYear;
+    rememberStudent(foundYear, stu.id);
     ttClassId = stu.classId;
     persistTtClass();
     $('#myinfo-login-card').hidden = true;
@@ -721,13 +809,14 @@
     hideError($('#myupdate-error'));
     renderMyInfoView();
     window.scrollTo(0, 0);
-    maybeAutoEveningStudent(stu.classId, studentYear);
+    maybeAutoEveningStudent(stu.classId, foundYear);
   }
 
   function renderMyInfoView() {
-    var stu = findStudent(studentYear, myStudentId);
+    var yr = myStudentYear || studentYear;
+    var stu = findStudent(yr, myStudentId);
     if (!stu) { closeMyInfo(); return; }
-    $('#myinfo-class-badge').textContent = studentYear + '년 · ' + classLabelById(studentYear, stu.classId);
+    $('#myinfo-class-badge').textContent = yr + '년 · ' + classLabelById(yr, stu.classId);
     $('#myinfo-view-name').textContent = stu.name;
     $('#myinfo-phone').textContent = stu.phone || '입력하지 않았어요';
     $('#myinfo-address').textContent = stu.address || '입력하지 않았어요';
@@ -738,7 +827,7 @@
   }
 
   function openMyEdit() {
-    var stu = findStudent(studentYear, myStudentId);
+    var stu = findStudent(myStudentYear || studentYear, myStudentId);
     if (!stu) { closeMyInfo(); return; }
     myEditClassId = stu.classId;
     myEditPhoto = stu.photo || '';
@@ -760,16 +849,17 @@
 
   function onMyEditSubmit(e) {
     e.preventDefault();
-    var stu = findStudent(studentYear, myStudentId);
+    var yr = myStudentYear || studentYear;
+    var stu = findStudent(yr, myStudentId);
     if (!stu) { closeMyInfo(); return; }
     var errEl = $('#myedit-error');
     var name = $('#myedit-name').value.trim().replace(/\s+/g, ' ');
     var phone = $('#myedit-phone').value.trim();
     var address = $('#myedit-address').value.trim();
     var newPin = $('#myedit-pin').value.trim();
-    var data = yd(studentYear);
+    var data = yd(yr);
 
-    if (!myEditClassId || !findClass(studentYear, myEditClassId)) return showError(errEl, '반을 선택해 주세요.');
+    if (!myEditClassId || !findClass(yr, myEditClassId)) return showError(errEl, '반을 선택해 주세요.');
     if (!name) return showError(errEl, '이름을 입력해 주세요.');
     var dup = data.students.some(function (s) {
       return s.id !== stu.id && s.classId === myEditClassId && s.name === name;
@@ -803,13 +893,21 @@
   }
 
   function closeMyInfo() {
-    myStudentId = null;
+    clearRememberedStudent();
+    myClassId = null;
     $('#myinfo-view-card').hidden = true;
     $('#myinfo-edit-card').hidden = true;
     $('#myinfo-login-card').hidden = false;
     var pin = $('#myinfo-pin');
     if (pin) pin.value = '';
     hideError($('#myinfo-error'));
+  }
+
+  /* 프로필 화면의 ‘다른 학생으로 / 로그아웃’ 버튼 */
+  function logoutMyInfo() {
+    closeMyInfo();
+    paintMyinfoClasses();
+    toast('로그아웃했어요. 다른 학생으로 다시 로그인할 수 있어요.');
   }
 
   /* =========================================================
@@ -845,20 +943,21 @@
   function onSuggestSubmit(e) {
     e.preventDefault();
     var errEl = $('#suggest-error');
-    var stu = findStudent(studentYear, myStudentId);
+    var yr = myStudentYear || studentYear;
+    var stu = findStudent(yr, myStudentId);
     if (!stu) { closeMyInfo(); return; }
     var msgEl = $('#suggest-message');
     var text = msgEl.value.trim();
     if (!text) return showError(errEl, '선생님께 하고 싶은 말을 적어 주세요.');
     if (text.length > SUGGEST_MAX) return showError(errEl, SUGGEST_MAX + '자까지 적을 수 있어요.');
 
-    var data = yd(studentYear);
+    var data = yd(yr);
     var item = {
       id: makeId(),
-      year: studentYear,
+      year: yr,
       studentId: stu.id,
       classId: stu.classId,
-      className: classLabelById(studentYear, stu.classId),
+      className: classLabelById(yr, stu.classId),
       name: stu.name,
       category: suggestCategory || '',
       message: text.slice(0, SUGGEST_MAX),
@@ -904,8 +1003,9 @@
     var emptyEl = $('#my-suggest-empty');
     var countEl = $('#my-suggest-count');
     if (!listEl) return;
-    var stu = findStudent(studentYear, myStudentId);
-    var mine = stu ? suggestionsOfStudent(studentYear, stu.id) : [];
+    var yr = myStudentYear || studentYear;
+    var stu = findStudent(yr, myStudentId);
+    var mine = stu ? suggestionsOfStudent(yr, stu.id) : [];
     listEl.textContent = '';
     if (countEl) countEl.textContent = mine.length + '건';
     if (emptyEl) emptyEl.hidden = mine.length > 0;
@@ -980,19 +1080,20 @@
   function onUpdateSubmit(e) {
     e.preventDefault();
     var errEl = $('#myupdate-error');
-    var stu = findStudent(studentYear, myStudentId);
+    var yr = myStudentYear || studentYear;
+    var stu = findStudent(yr, myStudentId);
     if (!stu) { closeMyInfo(); return; }
     if (!myUpdatePhoto) return showError(errEl, '근황 사진을 먼저 골라 주세요.');
     var capEl = $('#myupdate-caption');
     var caption = capEl ? capEl.value.trim().slice(0, UPDATE_CAPTION_MAX) : '';
 
-    var data = yd(studentYear);
+    var data = yd(yr);
     var item = {
       id: makeId(),
-      year: studentYear,
+      year: yr,
       studentId: stu.id,
       classId: stu.classId,
-      className: classLabelById(studentYear, stu.classId),
+      className: classLabelById(yr, stu.classId),
       name: stu.name,
       photo: myUpdatePhoto,
       caption: caption,
@@ -1021,8 +1122,9 @@
     var emptyEl = $('#my-updates-empty');
     var countEl = $('#my-updates-count');
     if (!listEl) return;
-    var stu = findStudent(studentYear, myStudentId);
-    var mine = stu ? updatesOfStudent(studentYear, stu.id) : [];
+    var yr = myStudentYear || studentYear;
+    var stu = findStudent(yr, myStudentId);
+    var mine = stu ? updatesOfStudent(yr, stu.id) : [];
     listEl.textContent = '';
     if (countEl) countEl.textContent = mine.length + '장';
     if (emptyEl) emptyEl.hidden = mine.length > 0;
@@ -1100,8 +1202,9 @@
   }
 
   function askDeleteOwnUpdate(id) {
-    var stu = findStudent(studentYear, myStudentId);
-    var list = yd(studentYear).updates;
+    var yr = myStudentYear || studentYear;
+    var stu = findStudent(yr, myStudentId);
+    var list = yd(yr).updates;
     var target = null;
     for (var i = 0; i < list.length; i++) if (list[i].id === id) target = list[i];
     if (!stu || !target || target.studentId !== stu.id) return;
@@ -1110,7 +1213,7 @@
       message: '내가 올린 근황 사진을 정말 삭제할까요?\n선생님 답글도 함께 지워지고 되돌릴 수 없어요.',
       okLabel: '삭제하기',
       onOk: function () {
-        var data = yd(studentYear);
+        var data = yd(yr);
         var before = data.updates;
         data.updates = data.updates.filter(function (x) { return x.id !== id; });
         if (!persist()) {
@@ -1140,22 +1243,27 @@
   function renderAdminYearBar() {
     var pills = $('#admin-year-pills');
     if (!pills) return;
-    if (!db.years[adminYear]) adminYear = String(db.activeYear);
+    if (!db.years[adminYear]) adminYear = activeStudentYear();
     renderYearChips(pills, adminYear, pickAdminYear, { counts: true, showDefault: true, addButton: openYearAddModal });
 
+    var defNow = activeStudentYear();
     var note = $('#admin-year-default-note');
-    if (note) note.textContent = '학생 기본 선택 연도: ' + db.activeYear + '년';
+    if (note) {
+      note.textContent = db.defaultYearExplicit
+        ? ('학생 기본 연도: ' + defNow + '년 (선생님이 직접 지정)')
+        : ('학생 기본 연도: ' + defNow + '년 (올해 자동)');
+    }
 
     var heading = $('#admin-year-heading');
     if (heading) heading.textContent = adminYear + '년 학생 목록';
 
     var defBtn = $('#admin-year-default-btn');
     if (defBtn) {
-      if (adminYear === String(db.activeYear)) {
-        defBtn.textContent = '⭐ ' + adminYear + '년이 학생 기본 선택 연도예요';
+      if (adminYear === defNow) {
+        defBtn.textContent = '⭐ ' + adminYear + '년이 학생 기본 연도예요' + (db.defaultYearExplicit ? '' : ' (올해 자동)');
         defBtn.disabled = true;
       } else {
-        defBtn.textContent = '⭐ ' + adminYear + '년을 학생 기본 선택 연도로 지정';
+        defBtn.textContent = '⭐ ' + adminYear + '년을 학생 기본 연도로 지정';
         defBtn.disabled = false;
       }
     }
@@ -1207,22 +1315,21 @@
   }
 
   function setAdminDefaultYear() {
-    if (adminYear === String(db.activeYear)) return;
-    var before = String(db.activeYear);
+    if (adminYear === activeStudentYear()) return;
+    var beforeActive = String(db.activeYear);
+    var beforeExplicit = db.defaultYearExplicit;
     db.activeYear = adminYear;
+    db.defaultYearExplicit = true;
     if (!persist()) {
-      db.activeYear = before;
+      db.activeYear = beforeActive;
+      db.defaultYearExplicit = beforeExplicit;
       toast('저장하지 못했어요. 다시 시도해 주세요.');
       return;
     }
-    // 학생 화면의 학년도 선택도 새 기본 연도로 맞춘다
-    studentYear = adminYear;
-    if (registerClassId && !findClass(studentYear, registerClassId)) registerClassId = null;
-    if (myClassId && !findClass(studentYear, myClassId)) myClassId = null;
-    paintStudentYearChips();
+    // 학생 화면의 기준 학년도도 새 기본 연도로 맞춘다
     refreshClassUIs();
     renderAdminYearBar();
-    toast(adminYear + '년을 학생 기본 선택 연도로 정했어요. ⭐');
+    toast(adminYear + '년을 학생 기본 연도로 정했어요. ⭐');
   }
 
   function openYearAddModal() {
@@ -1303,7 +1410,7 @@
     $('#teacher-pin').value = '';
     adminLoggedIn = true;
     adminView = 'faces';
-    adminYear = String(db.activeYear);
+    adminYear = activeStudentYear();
     adminFilter = 'all';
     revealedIds = {};
     setMemorizeMode(false);
@@ -2380,7 +2487,6 @@
   }
 
   function renderStudentTimetable() {
-    paintStudentYearChips();
     paintTimetableClasses();
     renderTodayCards();
     renderStudentWeek();
@@ -2846,15 +2952,29 @@
   }
 
   /* ---------- 전체 갱신 ---------- */
+  function syncStudentYear() {
+    studentYear = activeStudentYear();
+    if (!db.years[studentYear]) db.years[studentYear] = defaultYearData();
+  }
+
+  function updateRegisterYearNote() {
+    var el = $('#register-year-note');
+    if (el) el.textContent = '올해(' + studentYear + '년) 학년도에 자동으로 저장돼요.';
+  }
+
   function refreshClassUIs() {
-    if (!db.years[studentYear]) studentYear = String(db.activeYear);
-    if (!db.years[adminYear]) adminYear = String(db.activeYear);
+    syncStudentYear();
+    if (!db.years[adminYear]) adminYear = activeStudentYear();
     if (registerClassId && !findClass(studentYear, registerClassId)) registerClassId = null;
-    if (myClassId && !findClass(studentYear, myClassId)) myClassId = null;
-    if (myEditClassId && !findClass(studentYear, myEditClassId)) myEditClassId = null;
+    var classOpts = allClassOptions();
+    if (myClassId && !classOpts.some(function (c) { return c.id === myClassId; })) myClassId = null;
+    if (myEditClassId && myStudentYear && !findClass(myStudentYear, myEditClassId)) myEditClassId = null;
     if (adminFilter !== 'all' && !findClass(adminYear, adminFilter)) adminFilter = 'all';
 
-    paintStudentYearChips();
+    // 기억된 학생이 선생님에 의해 삭제되었으면 조용히 잊고 확인 화면으로 돌아간다.
+    if (myStudentId && !findStudent(myStudentYear, myStudentId)) closeMyInfo();
+
+    updateRegisterYearNote();
     paintRegisterClasses();
     paintMyinfoClasses();
     paintMyEditClasses();
@@ -2863,6 +2983,17 @@
     renderTodayCards();
     renderAdminTimetable();
     renderStudentWeek();
+    if (activeTab === 'myinfo' && $('#myinfo-edit-card').hidden) {
+      if (myStudentId) {
+        $('#myinfo-login-card').hidden = true;
+        $('#myinfo-view-card').hidden = false;
+        renderMyInfoView();
+      } else {
+        $('#myinfo-view-card').hidden = true;
+        $('#myinfo-edit-card').hidden = true;
+        $('#myinfo-login-card').hidden = false;
+      }
+    }
     if (adminLoggedIn) {
       renderAdminYearBar();
       renderAdminFilter();
@@ -2909,7 +3040,7 @@
     // 탭2 내 정보
     $('#myinfo-form').addEventListener('submit', onMyinfoSubmit);
     $('#myinfo-edit-btn').addEventListener('click', openMyEdit);
-    $('#myinfo-logout-btn').addEventListener('click', closeMyInfo);
+    $('#myinfo-logout-btn').addEventListener('click', logoutMyInfo);
     // 내 정보 확인 화면의 건의·요구사항
     $('#suggest-form').addEventListener('submit', onSuggestSubmit);
     $('#suggest-message').addEventListener('input', updateSuggestCounter);
@@ -3079,11 +3210,14 @@
 
   /* ---------- 시작 ---------- */
   function init() {
-    studentYear = String(db.activeYear);
-    adminYear = String(db.activeYear);
+    syncStudentYear();
+    adminYear = activeStudentYear();
     renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
     bindEvents();
     updateInstallButton();
+
+    // 이 기기에 기억된 학생이 있으면 ‘내 정보’ 탭에서 로그인 없이 바로 자기 정보가 열린다.
+    restoreRememberedStudent();
 
     try {
       var savedClass = localStorage.getItem(TT_CLASS_KEY);
