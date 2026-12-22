@@ -1501,7 +1501,7 @@
     if (!list.length) {
       empty.hidden = false;
       $('.empty-text', empty).textContent = adminFilter === 'all'
-        ? adminYear + '년에는 아직 등록된 학생이 없어요. 학생들이 ‘내 정보 등록’ 탭에서 ' + adminYear + '년을 고르고 등록하면 여기에 사진과 이름이 나타나요.'
+        ? adminYear + '년에는 아직 등록된 학생이 없어요. 학생들이 ‘내 정보 등록’ 탭에서 등록하면 여기에 사진과 이름이 나타나요. (학생 등록은 학생 기본 연도에 자동 저장돼요)'
         : adminYear + '년 ' + filterLabel + '에 등록된 학생이 없어요.';
       return;
     }
