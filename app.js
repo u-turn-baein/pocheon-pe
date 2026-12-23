@@ -1,5 +1,5 @@
 /* =========================================================
-   포천 씽씽체육 — app.js (v17: 총괄 얼굴·이름 큰 '← 전체 보기' 뒤로가기 버튼 · 담임 '← 반 선택' · v16 반 버튼 → 담임 비밀번호 로그인)
+   포천 씽씽체육 — app.js (v19: 전 화면 뒤로가기·폰 뒤로가기 버튼 연동 · 서브탭 민트 활성 · 총괄 '← 반 선택 (담임)')
    - Google Firebase Cloud Firestore(무료 Spark)에 저장해 기기끼리 실시간 동기화
    - 브라우저 localStorage는 빠른 화면·오프라인 캐시로 함께 사용
    ========================================================= */
@@ -650,18 +650,24 @@
     });
   }
 
+  function runSyncRender() {
+    try {
+      refreshClassUIs();
+      if (myStudentId) {
+        if (!findStudent(myStudentYear, myStudentId)) closeMyInfo();
+        else if (activeTab === 'myinfo') renderMyInfoView();
+      }
+      if (teacherActive()) renderTeacherArea();
+    } catch (e) { console.warn('동기화 후 화면 갱신 실패', e); }
+  }
+
   function scheduleRender() {
     if (cloud.applyTimer) return;
     cloud.applyTimer = setTimeout(function () {
       cloud.applyTimer = null;
-      try {
-        refreshClassUIs();
-        if (myStudentId) {
-          if (!findStudent(myStudentYear, myStudentId)) closeMyInfo();
-          else if (activeTab === 'myinfo') renderMyInfoView();
-        }
-        if (teacherActive()) renderTeacherArea();
-      } catch (e) { console.warn('동기화 후 화면 갱신 실패', e); }
+      // v19: 답변·답글·담임 계정 입력칸에 타이핑 중이면 DOM을 갈아엎지 않고 미뤄 둔다 (blur/저장 후 반영)
+      if (isEditingAdminInput()) { pendingSyncRender = true; return; }
+      runSyncRender();
     }, 120);
   }
 
@@ -946,19 +952,271 @@
     }, ms || Math.min(5200, 2400 + msg.length * 28));
   }
 
-  function openModal(sel) {
+  function openModal(sel, fromHistory) {
     var el = $(sel);
     if (!el) return;
     el.hidden = false;
     document.body.classList.add('modal-open');
+    if (modalStack.indexOf(sel) === -1) modalStack.push(sel);
+    if (!fromHistory && !navPopping) pushHistoryState(captureNavState());
   }
 
-  function closeModal(sel) {
+  function closeModal(sel, fromHistory) {
     var el = $(sel);
     if (!el) return;
     el.hidden = true;
+    modalStack = modalStack.filter(function (x) { return x !== sel; });
     if (!$$('.modal-backdrop').some(function (m) { return !m.hidden; })) {
       document.body.classList.remove('modal-open');
+    }
+    if (!fromHistory && !navPopping) scheduleHistorySync();
+  }
+
+  /* ---------- v19: 입력 중 보호 (실시간 동기화·재렌더가 타이핑 중인 입력칸을 덮어쓰지 않게) ---------- */
+  var EDIT_BOX_SEL = '#admin-suggest-list, #admin-updates-list, #homeroom-manage-list';
+  var EDIT_FIELD_SEL = '#admin-suggest-list textarea, #admin-updates-list textarea, #homeroom-manage-list input';
+  var replyDrafts = {};
+  var pendingSyncRender = false;
+
+  function isEditingAdminInput() {
+    var ae = document.activeElement;
+    if (!ae || !ae.matches || !ae.matches(EDIT_FIELD_SEL)) return false;
+    return true;
+  }
+
+  function adminEditBoxOf(el) {
+    if (!el || !el.closest) return null;
+    return el.closest(EDIT_BOX_SEL);
+  }
+
+  function captureEditFocus(box) {
+    if (!box) return null;
+    var ae = document.activeElement;
+    if (!ae || !ae.id || !box.contains(ae)) return null;
+    if (ae.tagName !== 'TEXTAREA' && ae.tagName !== 'INPUT') return null;
+    var info = { id: ae.id, start: null, end: null };
+    try { info.start = ae.selectionStart; info.end = ae.selectionEnd; } catch (e) { /* ignore */ }
+    return info;
+  }
+
+  function restoreEditFocus(info) {
+    if (!info) return;
+    var el = document.getElementById(info.id);
+    if (!el) return;
+    try { el.focus({ preventScroll: true }); } catch (e) { try { el.focus(); } catch (e2) { /* ignore */ } }
+    if (info.start !== null && info.start !== undefined && info.start >= 0) {
+      try { el.setSelectionRange(info.start, info.end); } catch (e3) { /* ignore */ }
+    }
+  }
+
+  function draftValueFor(id, fallback) {
+    if (Object.prototype.hasOwnProperty.call(replyDrafts, id)) return replyDrafts[id];
+    return fallback;
+  }
+
+  function clearDraft(id) {
+    if (Object.prototype.hasOwnProperty.call(replyDrafts, id)) delete replyDrafts[id];
+  }
+
+  function finishEditRestore(focusInfo, scrollX, scrollY) {
+    restoreEditFocus(focusInfo);
+    try { window.scrollTo(scrollX, scrollY); } catch (e) { /* ignore */ }
+  }
+
+  function flushPendingSyncRender() {
+    if (!pendingSyncRender || isEditingAdminInput()) return;
+    pendingSyncRender = false;
+    runSyncRender();
+  }
+
+  /* ---------- v19: 뒤로가기·히스토리 연동 (탭 · 관리자 서브탭 · 반 필터 · 모달) ---------- */
+  var MODAL_IDS = [
+    '#detail-modal', '#edit-modal', '#photo-modal', '#year-add-modal',
+    '#hr-login-modal', '#install-guide-modal', '#tt-picker-modal', '#evening-modal', '#confirm-modal'
+  ];
+  var ADMIN_VIEW_IDS = ['faces', 'timetable', 'suggest', 'updates', 'settings'];
+  var TAB_IDS = ['register', 'myinfo', 'timetable', 'teacher'];
+  var modalStack = [];
+  var navStack = [];
+  var navIndex = 0;
+  var navSeq = 0;
+  var navPopping = false;
+  var navGoPending = false;
+  var navSyncTimer = null;
+  var adminSubPrev = 'faces';
+
+  function topModalSel() {
+    return modalStack.length ? modalStack[modalStack.length - 1] : null;
+  }
+
+  function captureNavState() {
+    return {
+      peNav: 1,
+      tab: TAB_IDS.indexOf(activeTab) >= 0 ? activeTab : 'register',
+      adminView: ADMIN_VIEW_IDS.indexOf(adminView) >= 0 ? adminView : 'faces',
+      adminFilter: adminFilter || 'all',
+      modal: topModalSel()
+    };
+  }
+
+  function normalizeNavState(raw) {
+    var st = { peNav: 1, tab: 'register', adminView: 'faces', adminFilter: 'all', modal: null, id: 0 };
+    if (!raw || typeof raw !== 'object' || raw.peNav !== 1) return st;
+    if (TAB_IDS.indexOf(raw.tab) >= 0) st.tab = raw.tab;
+    if (ADMIN_VIEW_IDS.indexOf(raw.adminView) >= 0) st.adminView = raw.adminView;
+    if (typeof raw.adminFilter === 'string' && raw.adminFilter) st.adminFilter = raw.adminFilter;
+    if (MODAL_IDS.indexOf(raw.modal) >= 0) st.modal = raw.modal;
+    if (typeof raw.id === 'number') st.id = raw.id;
+    return st;
+  }
+
+  function navCore(st) {
+    if (!st) return '';
+    return [st.tab || 'register', st.adminView || 'faces', st.adminFilter || 'all', st.modal || ''].join('|');
+  }
+
+  function historyStateCore() {
+    var cur = history.state;
+    if (!cur || cur.peNav !== 1) return '';
+    return navCore(normalizeNavState(cur));
+  }
+
+  function findAncestorIndex(state) {
+    var key = navCore(state);
+    for (var i = navIndex - 1; i >= 0; i--) {
+      if (navStack[i] && navCore(navStack[i]) === key) return i;
+    }
+    return -1;
+  }
+
+  function syncNavMirror(raw) {
+    if (raw && raw.peNav === 1 && raw.id) {
+      for (var i = 0; i < navStack.length; i++) {
+        if (navStack[i] && navStack[i].id === raw.id) { navIndex = i; return; }
+      }
+    }
+    var st = normalizeNavState(raw);
+    st.id = (raw && raw.id) ? raw.id : ++navSeq;
+    navStack = [st];
+    navIndex = 0;
+  }
+
+  function pushHistoryState(state) {
+    if (navPopping) return;
+    var src = state || captureNavState();
+    var st = { peNav: 1, tab: src.tab, adminView: src.adminView, adminFilter: src.adminFilter, modal: src.modal || null };
+    if (historyStateCore() === navCore(st)) return;
+    st.id = ++navSeq;
+    navStack = navStack.slice(0, navIndex + 1);
+    navStack.push(st);
+    navIndex = navStack.length - 1;
+    try { history.pushState(st, ''); } catch (e) { /* ignore */ }
+  }
+
+  function replaceHistoryState() {
+    if (navPopping) return;
+    var st = captureNavState();
+    st.id = ++navSeq;
+    if (navIndex >= 0 && navIndex < navStack.length) navStack[navIndex] = st;
+    else { navStack = [st]; navIndex = 0; }
+    try { history.replaceState(st, ''); } catch (e) { /* ignore */ }
+  }
+
+  function goHistory(delta) {
+    if (!delta || navGoPending) return;
+    navGoPending = true;
+    try { history.go(delta); } catch (e) { navGoPending = false; return; }
+    setTimeout(function () { navGoPending = false; }, 500);
+  }
+
+  /* 같은 화면의 이전 히스토리 엔트리가 있으면 그리로 되돌아가고, 없으면 새로 쌓는다 */
+  function navigateHistoryTo(state) {
+    if (navPopping) return;
+    var st = state || captureNavState();
+    if (historyStateCore() === navCore(st)) return;
+    var j = findAncestorIndex(st);
+    if (j >= 0) { goHistory(j - navIndex); return; }
+    pushHistoryState(st);
+  }
+
+  /* 모달이 닫힌 뒤 현재 화면과 히스토리를 맞춘다 (여러 번 닫혀도 한 번만 실행) */
+  function scheduleHistorySync() {
+    if (navPopping) return;
+    if (navSyncTimer) clearTimeout(navSyncTimer);
+    navSyncTimer = setTimeout(function () {
+      navSyncTimer = null;
+      if (navPopping || navGoPending) return;
+      var base = captureNavState();
+      if (historyStateCore() === navCore(base)) return;
+      var j = findAncestorIndex(base);
+      if (j >= 0) { goHistory(j - navIndex); return; }
+      replaceHistoryState();
+    }, 30);
+  }
+
+  function initHistory() {
+    var raw = history.state;
+    var own = raw && raw.peNav === 1;
+    var st = normalizeNavState(raw);
+    st.modal = null;
+    st.id = ++navSeq;
+    navStack = [st];
+    navIndex = 0;
+    try { history.replaceState(st, ''); } catch (e) { /* ignore */ }
+    return own ? st : null;
+  }
+
+  function applyModalState(target) {
+    var keep = (target && MODAL_IDS.indexOf(target) >= 0) ? target : null;
+    MODAL_IDS.forEach(function (id) {
+      var el = $(id);
+      if (id !== keep && el && !el.hidden) {
+        if (id === '#evening-modal') {
+          if (!eveningIsPreview) markEveningDismissed();
+          eveningIsPreview = false;
+        }
+        if (id === '#confirm-modal') confirmCallback = null;
+        closeModal(id, true);
+      }
+    });
+    modalStack = keep ? [keep] : [];
+    if (keep) {
+      var keepEl = $(keep);
+      if (keepEl && keepEl.hidden) {
+        if (keep === '#detail-modal' && detailStudentId && findStudent(adminYear, detailStudentId)) fillDetailDom(detailStudentId);
+        openModal(keep, true);
+      }
+    }
+  }
+
+  function onPopState(e) {
+    navPopping = true;
+    navGoPending = false;
+    try {
+      var raw = e.state;
+      var st = normalizeNavState(raw);
+      syncNavMirror(raw);
+      var prevSt = navIndex > 0 ? navStack[navIndex - 1] : null;
+      if (st.tab === 'teacher' && teacherActive()) {
+        adminSubPrev = (prevSt && prevSt.tab === 'teacher' && prevSt.adminView !== st.adminView) ? prevSt.adminView : 'faces';
+      }
+      if (navCore(st) === navCore(captureNavState())) return;
+
+      if (st.tab === 'teacher' && teacherActive()) {
+        var tv = st.adminView;
+        if (isHomeroom() && tv === 'settings') tv = 'faces';
+        adminView = tv;
+        if (isHomeroom()) adminFilter = homeroomSession.classId;
+        else adminFilter = (st.adminFilter === 'all' || findClass(adminYear, st.adminFilter)) ? st.adminFilter : 'all';
+      }
+      applyModalState(st.modal);
+      if (st.tab !== activeTab) {
+        switchTab(st.tab, true);
+      } else if (st.tab === 'teacher' && teacherActive()) {
+        renderTeacherArea();
+      }
+    } finally {
+      navPopping = false;
     }
   }
 
@@ -1218,7 +1476,7 @@
   }
 
   /* ---------- 탭 ---------- */
-  function switchTab(tab) {
+  function switchTab(tab, fromHistory) {
     if (activeTab === 'myinfo' && tab !== 'myinfo') {
       if (myStudentId) {
         var viewed = findStudent(myStudentYear, myStudentId);
@@ -1248,6 +1506,7 @@
     if (tab === 'teacher') renderTeacherArea();
     if (tab === 'timetable') renderStudentTimetable();
     window.scrollTo(0, 0);
+    if (!fromHistory && !navPopping) pushHistoryState();
   }
 
   /* ‘내 정보’ 탭에 들어오면: 기억된 학생이 있으면 로그인 없이 바로 그 학생의 정보를 연다. */
@@ -1626,7 +1885,7 @@
       head.appendChild(av);
     } else {
       var img = document.createElement('img');
-      img.src = 'teacher.jpg?v=18';
+      img.src = 'teacher.jpg?v=19';
       img.alt = '박대인 선생님';
       img.className = 'suggest-reply-avatar';
       head.appendChild(img);
@@ -2095,6 +2354,8 @@
     if (!banner) return;
     if (!teacherActive()) { banner.hidden = true; return; }
     banner.hidden = false;
+    var backHrBtn = $('#admin-back-homeroom-btn');
+    if (backHrBtn) backHrBtn.hidden = isHomeroom();
     var badge = $('#teacher-role-badge');
     var sub = $('#teacher-role-sub');
     if (isHomeroom()) {
@@ -2151,6 +2412,9 @@
     $('#admin-view-suggest').hidden = adminView !== 'suggest';
     $('#admin-view-updates').hidden = adminView !== 'updates';
     $('#admin-view-settings').hidden = adminView !== 'settings';
+    // v19: 얼굴·이름 외 서브탭이면 상단에 '← 이전 화면' 버튼을 보여 준다
+    var subBackBtn = $('#admin-sub-back-btn');
+    if (subBackBtn) subBackBtn.hidden = adminView === 'faces';
     renderAdminYearBar();
     renderTodayCards();
 
@@ -2192,6 +2456,7 @@
       revealedIds = {};
       setMemorizeMode(false);
       renderTeacherArea();
+      replaceHistoryState();
       maybeAutoEveningAdmin();
     });
   }
@@ -2233,6 +2498,7 @@
       revealedIds = {};
       setMemorizeMode(false);
       renderTeacherArea();
+      replaceHistoryState();
       maybeAutoEveningAdmin();
     });
   }
@@ -2249,6 +2515,7 @@
     closeModal('#tt-picker-modal');
     ttPicker = null;
     renderTeacherArea();
+    replaceHistoryState();
   }
 
   /* v17: 총괄이 특정 반을 보고 있을 때만 학생 목록 위에 큰 '← 전체 보기 (뒤로가기)' 버튼을 보여 준다. */
@@ -2322,12 +2589,28 @@
     });
   }
 
+  /* v19: 관리자 서브탭 상단 '← 이전 화면' — 직전에 보던 서브탭(없으면 얼굴·이름)으로 돌아간다 */
+  function onAdminSubBackClick() {
+    if (adminView === 'faces') return;
+    var target = (adminSubPrev && adminSubPrev !== adminView && ADMIN_VIEW_IDS.indexOf(adminSubPrev) >= 0) ? adminSubPrev : 'faces';
+    if (isHomeroom() && target === 'settings') target = 'faces';
+    if (target === adminView) target = 'faces';
+    adminSubPrev = adminView;
+    adminView = target;
+    renderTeacherArea();
+    navigateHistoryTo(captureNavState());
+  }
+
   function pickAdminFilter(id) {
     if (isHomeroom()) return;
+    if (adminFilter === id) return;
     adminFilter = id;
     revealedIds = {};
     renderAdminFilter();
     renderStudentGrid();
+    if (navPopping) return;
+    if (id === 'all') navigateHistoryTo(captureNavState());
+    else pushHistoryState(captureNavState());
   }
 
   function getFilteredStudents() {
@@ -2473,10 +2756,9 @@
     return true;
   }
 
-  function openDetail(id) {
+  function fillDetailDom(id) {
     var stu = findStudent(adminYear, id);
-    if (!stu) return;
-    if (isHomeroom() && !canManageStudent(stu)) { toast('담임 선생님은 우리 반 학생만 볼 수 있어요.'); return; }
+    if (!stu) return null;
     detailStudentId = id;
     $('#detail-class').textContent = adminYear + '년 · ' + classLabelById(adminYear, stu.classId);
     $('#detail-name').textContent = stu.name;
@@ -2484,6 +2766,14 @@
     $('#detail-address').textContent = stu.address || '입력하지 않았어요';
     $('#detail-sns').textContent = stu.sns || '입력하지 않았어요';
     renderPhotoBox($('#detail-photo-box'), stu.photo, stu.name + ' 사진', '🙂');
+    return stu;
+  }
+
+  function openDetail(id) {
+    var stu = findStudent(adminYear, id);
+    if (!stu) return;
+    if (isHomeroom() && !canManageStudent(stu)) { toast('담임 선생님은 우리 반 학생만 볼 수 있어요.'); return; }
+    fillDetailDom(id);
     openModal('#detail-modal');
   }
 
@@ -2706,6 +2996,9 @@
   function renderHomeroomManageList() {
     var ul = $('#homeroom-manage-list');
     if (!ul) return;
+    // v19: 재렌더 중 성함·비번 입력칸의 포커스·커서·스크롤 위치 보존
+    var editFocus = captureEditFocus(ul);
+    var editScrollX = window.scrollX, editScrollY = window.scrollY;
     ul.textContent = '';
     var note = $('#homeroom-admin-year-note');
     if (note) note.textContent = adminYear + '년';
@@ -2715,6 +3008,7 @@
       emptyLi.className = 'class-empty';
       emptyLi.textContent = '등록된 반이 없어요. 위에서 반을 추가해 주세요.';
       ul.appendChild(emptyLi);
+      finishEditRestore(editFocus, editScrollX, editScrollY);
       return;
     }
     classes.forEach(function (c) {
@@ -2748,7 +3042,7 @@
       ninp.maxLength = 20;
       ninp.placeholder = '예) 김민수';
       ninp.autocomplete = 'off';
-      ninp.value = rec && rec.name ? rec.name : '';
+      ninp.value = draftValueFor('hr-name-' + c.id, rec && rec.name ? rec.name : '');
       nameField.appendChild(nlab);
       nameField.appendChild(ninp);
       li.appendChild(nameField);
@@ -2767,6 +3061,7 @@
       pinp.maxLength = 8;
       pinp.placeholder = '••••';
       pinp.autocomplete = 'new-password';
+      pinp.value = draftValueFor('hr-pin-' + c.id, '');
       pinp.addEventListener('input', function () {
         pinp.value = pinp.value.replace(/\D/g, '').slice(0, 8);
       });
@@ -2802,6 +3097,7 @@
       li.appendChild(actions);
       ul.appendChild(li);
     });
+    finishEditRestore(editFocus, editScrollX, editScrollY);
   }
 
   function saveHomeroomAccount(classId) {
@@ -2827,6 +3123,8 @@
         return showError(errEl, '저장하지 못했어요. 다시 시도해 주세요.');
       }
       hideError(errEl);
+      clearDraft('hr-name-' + classId);
+      clearDraft('hr-pin-' + classId);
       renderHomeroomManageList();
       toast(classLabel(c) + ' 담임 계정을 저장했어요. 🔐');
       syncHomeroomRemember();
@@ -2860,6 +3158,8 @@
           toast('해제를 저장하지 못했어요. 다시 시도해 주세요.');
           return;
         }
+        clearDraft('hr-name-' + classId);
+        clearDraft('hr-pin-' + classId);
         renderHomeroomManageList();
         syncHomeroomRemember();
         toast(classLabel(c) + ' 담임 비밀번호를 해제했어요.');
@@ -2884,6 +3184,10 @@
     var title = $('#admin-suggest-title');
     if (title) title.textContent = '💬 ' + adminYear + '년' + (hr ? ' ' + hrLabel() : '') + ' 건의사항';
 
+    // v19: 재렌더 전에 포커스·커서·스크롤 위치를 기억하고, 작성 중인 draft 값을 살린다
+    var editFocus = captureEditFocus(listEl);
+    var editScrollX = window.scrollX, editScrollY = window.scrollY;
+
     listEl.textContent = '';
     if (emptyEl) emptyEl.hidden = all.length > 0;
     if (emptyEl) {
@@ -2891,7 +3195,7 @@
         ? adminYear + '년 ' + hrLabel() + '에는 아직 건의사항이 없어요. 학생들이 ‘내 정보 확인’에서 선생님께 하고 싶은 말을 남길 수 있어요.'
         : adminYear + '년에는 아직 건의사항이 없어요. 학생들이 ‘내 정보 확인’에서 선생님께 하고 싶은 말을 남길 수 있어요.';
     }
-    if (!all.length) return;
+    if (!all.length) { finishEditRestore(editFocus, editScrollX, editScrollY); return; }
 
     all.forEach(function (g) {
       var stu = g.studentId ? findStudent(adminYear, g.studentId) : null;
@@ -2972,7 +3276,7 @@
       replyInput.rows = 2;
       replyInput.maxLength = 1000;
       replyInput.placeholder = '답변 적기...';
-      replyInput.value = g.reply || '';
+      replyInput.value = draftValueFor('reply-' + g.id, g.reply || '');
       replyBox.appendChild(replyInput);
       var replyActions = document.createElement('div');
       replyActions.className = 'suggest-reply-actions';
@@ -3011,6 +3315,7 @@
 
       listEl.appendChild(card);
     });
+    finishEditRestore(editFocus, editScrollX, editScrollY);
   }
 
   function findSuggestionInAdminYear(id) {
@@ -3046,6 +3351,7 @@
       toast('저장하지 못했어요. 다시 시도해 주세요.');
       return;
     }
+    clearDraft('reply-' + id);
     renderTeacherArea();
     toast('답변을 저장했어요. 학생이 ‘내 정보 확인’에서 볼 수 있어요 💬');
   }
@@ -3084,6 +3390,7 @@
           return;
         }
         renderAdminYearBar();
+        clearDraft('reply-' + id);
         renderAdminSuggestions();
         if (myStudentId) renderStudentSuggestions();
         toast('건의사항을 삭제했어요.');
@@ -3104,6 +3411,10 @@
     var title = $('#admin-updates-title');
     if (title) title.textContent = '📸 ' + adminYear + '년' + (hr ? ' ' + hrLabel() : '') + ' 근황 소식';
 
+    // v19: 재렌더 중 포커스·커서·스크롤 위치 보존
+    var editFocus = captureEditFocus(listEl);
+    var editScrollX = window.scrollX, editScrollY = window.scrollY;
+
     listEl.textContent = '';
     if (emptyEl) {
       emptyEl.hidden = all.length > 0;
@@ -3111,7 +3422,7 @@
         ? adminYear + '년 ' + hrLabel() + '에는 아직 근황 소식이 없어요. 학생들이 ‘내 정보 확인’에서 요즘 근황 사진을 올리면 여기에 보여요.'
         : adminYear + '년에는 아직 근황 소식이 없어요. 학생들이 ‘내 정보 확인’에서 요즘 근황 사진을 올리면 여기에 보여요.';
     }
-    if (!all.length) return;
+    if (!all.length) { finishEditRestore(editFocus, editScrollX, editScrollY); return; }
 
     all.forEach(function (u) {
       var stu = u.studentId ? findStudent(adminYear, u.studentId) : null;
@@ -3186,7 +3497,7 @@
       replyInput.rows = 2;
       replyInput.maxLength = 1000;
       replyInput.placeholder = '답글 적기...';
-      replyInput.value = u.reply || '';
+      replyInput.value = draftValueFor('update-reply-' + u.id, u.reply || '');
       replyBox.appendChild(replyInput);
       var replyActions = document.createElement('div');
       replyActions.className = 'suggest-reply-actions';
@@ -3219,6 +3530,7 @@
 
       listEl.appendChild(card);
     });
+    finishEditRestore(editFocus, editScrollX, editScrollY);
   }
 
   function findUpdateInAdminYear(id) {
@@ -3253,6 +3565,7 @@
       toast('저장하지 못했어요. 다시 시도해 주세요.');
       return;
     }
+    clearDraft('update-reply-' + id);
     renderTeacherArea();
     toast('답글을 저장했어요. 학생이 ‘내 정보 확인’에서 볼 수 있어요 💬');
   }
@@ -3277,6 +3590,7 @@
           return;
         }
         renderAdminYearBar();
+        clearDraft('update-reply-' + id);
         renderAdminUpdates();
         if (myStudentId) renderStudentUpdates();
         toast('근황 사진을 삭제했어요.');
@@ -4280,10 +4594,43 @@
     $$('.seg-btn[data-admin-view]').forEach(function (btn) {
       btn.addEventListener('click', function () {
         if (isHomeroom() && btn.dataset.adminView === 'settings') return;
-        adminView = btn.dataset.adminView;
+        var nextView = btn.dataset.adminView;
+        if (nextView === adminView) return;
+        adminSubPrev = adminView;
+        adminView = nextView;
         renderTeacherArea();
+        pushHistoryState();
       });
     });
+    // v19: 서브탭 상단 '← 이전 화면' · 총괄 '← 반 선택 (담임)' · 확인 대화상자 X
+    $$('[data-admin-back]').forEach(function (btn) {
+      btn.addEventListener('click', onAdminSubBackClick);
+    });
+    var backHomeroomBtn = $('#admin-back-homeroom-btn');
+    if (backHomeroomBtn) backHomeroomBtn.addEventListener('click', function () { teacherLogout(); });
+    var confirmClose = $('#confirm-close');
+    if (confirmClose) confirmClose.addEventListener('click', function () {
+      confirmCallback = null;
+      closeModal('#confirm-modal');
+    });
+    // v19: 폰 뒤로가기 버튼(안드로이드·삼성 인터넷) → popstate
+    window.addEventListener('popstate', onPopState);
+
+    // v19: 관리자 동적 입력칸(건의 답변·근황 답글·담임 계정)에 입력 중인 값은 draft에 보관
+    document.addEventListener('input', function (e) {
+      var t = e.target;
+      if (!t || !t.id || !t.matches) return;
+      if (!t.matches('textarea, input')) return;
+      if (!adminEditBoxOf(t)) return;
+      replyDrafts[t.id] = t.value;
+    }, true);
+    // 입력칸을 빠져나오면(deferred) 미뤄 둔 실시간 동기화 반영을 실행
+    document.addEventListener('focusout', function (e) {
+      if (!adminEditBoxOf(e.target)) return;
+      setTimeout(function () {
+        if (!isEditingAdminInput()) flushPendingSyncRender();
+      }, 60);
+    }, true);
     $('#memorize-toggle').addEventListener('click', function () {
       setMemorizeMode(!memorizeMode);
     });
@@ -4410,6 +4757,7 @@
       if (e.key === HOMEROOM_REMEMBER_KEY) { syncHomeroomRemember(); return; }
       if (e.key !== STORAGE_KEY) return;
       db = loadDb();
+      if (isEditingAdminInput()) { pendingSyncRender = true; return; }
       refreshClassUIs();
       if (myStudentId) renderMyInfoView();
       syncAdminRemember();
@@ -4418,6 +4766,16 @@
     });
   }
 
+  /* v19: 화면 갱신 함수 읽기 전용 노출 (타이핑 보호 검증용) */
+  window.pocheonPeDebug = {
+    renderAdminSuggestions: renderAdminSuggestions,
+    renderAdminUpdates: renderAdminUpdates,
+    renderHomeroomManageList: renderHomeroomManageList,
+    renderTeacherArea: renderTeacherArea,
+    scheduleRender: scheduleRender,
+    flushPendingSyncRender: flushPendingSyncRender
+  };
+
   /* ---------- 시작 ---------- */
   function init() {
     syncStudentYear();
@@ -4425,6 +4783,7 @@
     renderPhotoBox($('#register-photo-preview'), '', '내 사진', '📷');
     bindEvents();
     updateInstallButton();
+    var restoredNav = initHistory();
 
     // 이 기기에 기억된 학생이 있으면 ‘내 정보’ 탭에서 로그인 없이 바로 자기 정보가 열린다.
     restoreRememberedStudent();
@@ -4450,6 +4809,20 @@
 
     refreshClassUIs();
     renderTeacherArea();
+
+    // v19: 새로고침해도 보던 탭·관리자 서브탭·반 필터를 이어서 보여 준다 (모달은 닫힌 상태로 시작).
+    if (restoredNav) {
+      if (restoredNav.tab === 'teacher' && teacherActive()) {
+        var rv = restoredNav.adminView;
+        if (isHomeroom() && rv === 'settings') rv = 'faces';
+        adminView = rv;
+        adminFilter = isHomeroom()
+          ? homeroomSession.classId
+          : ((restoredNav.adminFilter === 'all' || findClass(adminYear, restoredNav.adminFilter)) ? restoredNav.adminFilter : 'all');
+        renderTeacherArea();
+      }
+      if (restoredNav.tab !== 'register') switchTab(restoredNav.tab, true);
+    }
 
     // 저녁 8시 이후: 저장된 반이 있고 내일 체육이 있으면 팝업
     if (ttClassId) maybeAutoEveningStudent(ttClassId, studentYear);

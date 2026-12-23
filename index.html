@@ -10,36 +10,36 @@
   <meta property="og:title" content="포천초 씽씽체육">
   <meta property="og:description" content="신나는 체육 시간, 우리 반 친구들! 내 정보 등록 · 확인 · 체육 시간표">
   <meta property="og:url" content="https://u-turn-baein.github.io/pocheon-pe/">
-  <meta property="og:image" content="https://u-turn-baein.github.io/pocheon-pe/og-preview.png?v=18">
+  <meta property="og:image" content="https://u-turn-baein.github.io/pocheon-pe/og-preview.png?v=19">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="포천초 씽씽체육">
   <meta name="twitter:description" content="신나는 체육 시간, 우리 반 친구들! 내 정보 등록 · 확인 · 체육 시간표">
-  <meta name="twitter:image" content="https://u-turn-baein.github.io/pocheon-pe/og-preview.png?v=18">
+  <meta name="twitter:image" content="https://u-turn-baein.github.io/pocheon-pe/og-preview.png?v=19">
   <meta name="color-scheme" content="only light">
   <meta name="theme-color" content="#17b57f">
   <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="씽씽체육">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=18">
-  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=18">
-  <link rel="manifest" href="manifest.json?v=18">
-  <link rel="stylesheet" href="style.css?v=18">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png?v=19">
+  <link rel="apple-touch-icon" sizes="180x180" href="icon-180.png?v=19">
+  <link rel="manifest" href="manifest.json?v=19">
+  <link rel="stylesheet" href="style.css?v=19">
 </head>
 <body>
 
   <header class="app-header">
     <div class="header-inner">
-      <img src="school-logo.png?v=18" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
+      <img src="school-logo.png?v=19" alt="포천초등학교 교표" class="app-logo" width="58" height="58">
       <div class="app-title-wrap">
         <h1 class="app-title">포천초 씽씽체육</h1>
         <p class="app-subtitle">신나는 체육 시간, 우리 반 친구들!</p>
       </div>
       <button type="button" class="header-teacher" id="header-teacher-btn" aria-label="박대인 선생님 화면으로 이동" title="박대인 선생님">
-        <img src="teacher.jpg?v=18" alt="박대인 선생님" class="header-teacher-img" width="62" height="80">
+        <img src="teacher.jpg?v=19" alt="박대인 선생님" class="header-teacher-img" width="62" height="80">
       </button>
     </div>
     <div class="install-bar" id="install-bar">
@@ -321,9 +321,10 @@
         <div class="role-banner" id="teacher-role-banner" hidden>
           <span class="role-banner-badge" id="teacher-role-badge"></span>
           <span class="role-banner-sub" id="teacher-role-sub"></span>
+          <button type="button" class="btn role-banner-back" id="admin-back-homeroom-btn" aria-label="총괄 화면을 닫고 반 선택(담임 로그인) 화면으로 돌아가기" hidden>← 반 선택 (담임)</button>
         </div>
         <div class="admin-topbar">
-          <div class="seg-control" role="tablist" aria-label="선생님 화면 메뉴">
+          <div class="seg-control admin-subtabs" role="tablist" aria-label="선생님 화면 메뉴">
             <button type="button" class="seg-btn is-active" data-admin-view="faces" role="tab" aria-selected="true">얼굴·이름</button>
             <button type="button" class="seg-btn" data-admin-view="timetable" role="tab" aria-selected="false">체육 시간표</button>
             <button type="button" class="seg-btn" data-admin-view="suggest" role="tab" aria-selected="false">건의사항<span class="seg-count" id="admin-suggest-count" hidden></span></button>
@@ -332,6 +333,9 @@
           </div>
           <button type="button" class="btn btn-ghost btn-small" id="teacher-logout-btn" aria-label="선생님 로그아웃">로그아웃</button>
         </div>
+
+        <!-- v19: 얼굴·이름 외 서브탭(체육 시간표·건의사항·근황 소식·반 설정) 상단 '← 이전 화면' -->
+        <button type="button" class="btn btn-back-all admin-sub-back" id="admin-sub-back-btn" data-admin-back aria-label="이전 화면으로 돌아가기" hidden>← 이전 화면</button>
 
         <!-- 학년도별 보기 (관리자 최상단) -->
         <div class="card year-admin-card" id="admin-year-card">
@@ -492,7 +496,7 @@
         <span class="nav-label">체육 시간표</span>
       </button>
       <button type="button" class="nav-btn" id="nav-teacher" data-tab="teacher" aria-selected="false">
-        <img class="nav-icon-teacher" src="icon-192.png?v=18" alt="" width="25" height="25" aria-hidden="true" decoding="async">
+        <img class="nav-icon-teacher" src="icon-192.png?v=19" alt="" width="25" height="25" aria-hidden="true" decoding="async">
         <span class="nav-label">선생님</span>
       </button>
     </div>
@@ -514,6 +518,7 @@
         <button type="button" class="btn btn-primary" id="detail-edit-btn">✏️ 수정</button>
         <button type="button" class="btn btn-danger-soft" id="detail-delete-btn">🗑 삭제</button>
       </div>
+      <button type="button" class="btn btn-soft btn-block modal-close-bottom" data-close="#detail-modal">← 닫기 (이전 화면)</button>
     </div>
   </div>
 
@@ -575,6 +580,7 @@
       <button type="button" class="modal-close" data-close="#photo-modal" aria-label="닫기">✕</button>
       <img id="photo-modal-img" class="photo-modal-img" alt="사진 크게 보기">
       <p class="photo-modal-caption" id="photo-modal-caption" hidden></p>
+      <button type="button" class="btn btn-soft btn-block modal-close-bottom" data-close="#photo-modal">← 닫기 (이전 화면)</button>
     </div>
   </div>
 
@@ -685,6 +691,7 @@
   <!-- ============ 확인 대화상자 ============ -->
   <div class="modal-backdrop" id="confirm-modal" hidden>
     <div class="modal modal-small" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" aria-describedby="confirm-message">
+      <button type="button" class="modal-close" id="confirm-close" aria-label="닫기">✕</button>
       <h2 class="modal-title" id="confirm-title"></h2>
       <p class="confirm-message" id="confirm-message"></p>
       <div class="row-actions">
@@ -698,6 +705,6 @@
 
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="app.js?v=18"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>
